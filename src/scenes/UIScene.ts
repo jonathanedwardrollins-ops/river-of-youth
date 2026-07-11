@@ -1,0 +1,366 @@
+import Phaser from 'phaser';
+import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
+import { MAX_SLOTS } from '../config/BalanceConfig';
+import { eventBus, GameEvent } from '../core/EventBus';
+import { ItemRegistry } from '../items/ItemRegistry';
+import { RecipeRegistry } from '../items/RecipeRegistry';
+import type { GameScene } from './GameScene';
+import type { InventorySnapshot } from '../systems/InventoryManager';
+import { C } from '../gfx/Palette';
+
+const FONT = { fontFamily: 'monospace' };
+const PAPER = '#d8cdae';
+const INK = '#241c12';
+
+/** HUD overlay + trader shop panel. Pure presentation; state lives in Game. */
+export class UIScene extends Phaser.Scene {
+  private game_!: GameScene;
+
+  private hearts: Phaser.GameObjects.Image[] = [];
+  private raftText!: Phaser.GameObjects.Text;
+  private coinText!: Phaser.GameObjects.Text;
+  private dayText!: Phaser.GameObjects.Text;
+  private trackBg!: Phaser.GameObjects.Rectangle;
+  private trackIcon!: Phaser.GameObjects.Image;
+  private promptText!: Phaser.GameObjects.Text;
+  private buildText!: Phaser.GameObjects.Text;
+  private hotbar: Array<{
+    bg: Phaser.GameObjects.Rectangle;
+    icon: Phaser.GameObjects.Image;
+    qty: Phaser.GameObjects.Text;
+    key: Phaser.GameObjects.Text;
+  }> = [];
+  private oarSlot!: { bg: Phaser.GameObjects.Rectangle; icon: Phaser.GameObjects.Image };
+  private toastY = 60;
+  private shopPanel?: Phaser.GameObjects.Container;
+  private warnGfx!: Phaser.GameObjects.Graphics;
+
+  constructor() {
+    super('UI');
+  }
+
+  create(): void {
+    // Scenes are reused across restarts — clear stale references.
+    this.hearts = [];
+    this.hotbar = [];
+    this.shopPanel = undefined;
+
+    this.game_ = this.scene.get('Game') as GameScene;
+
+    // Hearts (top-left)
+    for (let i = 0; i < 10; i++) {
+      this.hearts.push(this.add.image(8 + i * 9, 8, 'ui-heart').setOrigin(0, 0));
+    }
+    this.raftText = this.add.text(8, 18, '', { ...FONT, fontSize: '8px', color: PAPER, stroke: INK, strokeThickness: 2 });
+    this.coinText = this.add.text(8, 28, '', { ...FONT, fontSize: '8px', color: '#e8bf5e', stroke: INK, strokeThickness: 2 });
+
+    // Day/night track (top-right)
+    this.dayText = this.add
+      .text(GAME_WIDTH - 8, 6, '', { ...FONT, fontSize: '8px', color: PAPER, stroke: INK, strokeThickness: 2 })
+      .setOrigin(1, 0);
+    this.trackBg = this.add
+      .rectangle(GAME_WIDTH - 78, 20, 70, 6, Phaser.Display.Color.HexStringToColor(C.uiWood).color)
+      .setOrigin(0, 0.5)
+      .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.outline).color);
+    this.trackIcon = this.add.image(GAME_WIDTH - 78, 20, 'ui-sun');
+
+    // Prompt + build indicator
+    this.promptText = this.add
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 42, '', { ...FONT, fontSize: '8px', color: PAPER, stroke: INK, strokeThickness: 2 })
+      .setOrigin(0.5);
+    this.buildText = this.add
+      .text(GAME_WIDTH / 2, 8, 'BUILD MODE', {
+        ...FONT,
+        fontSize: '9px',
+        color: '#90ff70',
+        backgroundColor: INK,
+        padding: { x: 4, y: 2 }
+      })
+      .setOrigin(0.5, 0)
+      .setVisible(false);
+
+    this.createHotbar();
+    this.warnGfx = this.add.graphics().setDepth(5);
+
+    // Events
+    eventBus.on(GameEvent.PlayerHealthChanged, ({ health, max }: { health: number; max: number }) =>
+      this.refreshHearts(health, max)
+    );
+    eventBus.on(GameEvent.RaftChanged, ({ tiles, maxTiles }: { tiles: number; maxTiles: number }) => {
+      this.raftText.setText(`Raft: ${tiles} / ${maxTiles} tiles`);
+    });
+    eventBus.on(GameEvent.CoinsChanged, ({ coins }: { coins: number }) => {
+      this.coinText.setText(`⛁ ${coins} coins`);
+      this.refreshShop();
+    });
+    eventBus.on(GameEvent.InventoryChanged, (snap: InventorySnapshot & { oarSelected: boolean }) => {
+      this.refreshHotbar(snap);
+      this.refreshShop();
+    });
+    eventBus.on(GameEvent.Toast, ({ text }: { text: string }) => this.toast(text));
+    eventBus.on(GameEvent.Prompt, ({ text }: { text: string }) => this.promptText.setText(text));
+    eventBus.on(GameEvent.BuildModeChanged, ({ on }: { on: boolean }) => this.buildText.setVisible(on));
+    eventBus.on(GameEvent.TraderOpen, ({ name }: { name: string }) => this.openShop(name));
+    eventBus.on(GameEvent.TraderClose, () => this.closeShop());
+
+    // Initial sync: Game's create() emitted its first events before this
+    // scene was listening, so pull current state directly.
+    this.refreshHearts(this.game_.player.health, this.game_.player.maxHealth);
+    this.raftText.setText(`Raft: ${this.game_.raft.grid.count} / ${this.game_.raft.maxTilesEver} tiles`);
+    this.coinText.setText(`⛁ ${this.game_.coins} coins`);
+    this.refreshHotbar({ ...this.game_.inventory.snapshot(), oarSelected: this.game_.combat.oarSelected });
+  }
+
+  update(): void {
+    if (!this.game_.dayNight) return;
+    const dn = this.game_.dayNight;
+    this.dayText.setText(`Day ${dn.day} — ${dn.phase === 'day' ? 'Day' : 'Night'} ${Math.ceil(dn.remaining)}s`);
+    this.trackIcon.setTexture(dn.phase === 'day' ? 'ui-sun' : 'ui-moon');
+    this.trackIcon.x = this.trackBg.x + 4 + dn.progress * 62;
+    this.trackIcon.y = this.trackBg.y;
+    this.trackBg.setFillStyle(
+      dn.phase === 'day'
+        ? Phaser.Display.Color.HexStringToColor('#7fa3b0').color
+        : Phaser.Display.Color.HexStringToColor(C.night).color
+    );
+    this.drawEnemyWarnings();
+  }
+
+  // ------------------------------------------------------------ hearts
+
+  private refreshHearts(health: number, max: number): void {
+    this.hearts.forEach((h, i) => {
+      h.setVisible(i < max);
+      h.setTexture(i < health ? 'ui-heart' : 'ui-heart-empty');
+    });
+  }
+
+  // ------------------------------------------------------------ hotbar
+
+  private createHotbar(): void {
+    const slotW = 22;
+    const total = (MAX_SLOTS + 1) * slotW;
+    const x0 = (GAME_WIDTH - total) / 2;
+    const y = GAME_HEIGHT - 16;
+
+    // Oar slot
+    const obg = this.add
+      .rectangle(x0, y, 20, 20, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
+      .setOrigin(0, 0.5)
+      .setStrokeStyle(1, 0xe8bf5e)
+      .setInteractive();
+    const oicon = this.add.image(x0 + 10, y, 'item-spear').setScale(1);
+    oicon.setTexture('proj-spear');
+    oicon.setRotation(-Math.PI / 4);
+    this.add.text(x0 + 2, y - 10, 'Q', { ...FONT, fontSize: '7px', color: PAPER }).setDepth(1);
+    obg.on('pointerdown', () => eventBus.emit(GameEvent.HotbarSelected, { slot: -1 }));
+    this.oarSlot = { bg: obg, icon: oicon };
+
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const x = x0 + (i + 1) * slotW;
+      const bg = this.add
+        .rectangle(x, y, 20, 20, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
+        .setOrigin(0, 0.5)
+        .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.outline).color)
+        .setInteractive();
+      const icon = this.add.image(x + 10, y, 'item-wood').setVisible(false);
+      const qty = this.add
+        .text(x + 18, y + 2, '', { ...FONT, fontSize: '7px', color: PAPER, stroke: INK, strokeThickness: 2 })
+        .setOrigin(1, 0);
+      const key = this.add.text(x + 2, y - 10, `${(i + 1) % 10}`, { ...FONT, fontSize: '7px', color: '#b3a686' });
+      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (pointer.rightButtonDown()) {
+          eventBus.emit(GameEvent.DropRequested, { slot: i, all: pointer.event.shiftKey });
+        } else {
+          eventBus.emit(GameEvent.HotbarSelected, { slot: i });
+        }
+      });
+      this.hotbar.push({ bg, icon, qty, key });
+    }
+    this.input.mouse?.disableContextMenu();
+  }
+
+  private refreshHotbar(snap: InventorySnapshot & { oarSelected: boolean }): void {
+    this.oarSlot.bg.setStrokeStyle(2, snap.oarSelected ? 0xe8bf5e : Phaser.Display.Color.HexStringToColor(C.outline).color);
+    this.hotbar.forEach((slot, i) => {
+      const locked = i >= snap.capacity;
+      slot.bg.setAlpha(locked ? 0.35 : 1);
+      slot.key.setAlpha(locked ? 0.35 : 1);
+      const stack = snap.slots[i];
+      if (stack) {
+        slot.icon.setTexture(ItemRegistry.get(stack.itemId).icon).setVisible(true).setAlpha(locked ? 0.4 : 1);
+        slot.qty.setText(stack.qty > 1 ? `${stack.qty}` : '');
+      } else {
+        slot.icon.setVisible(false);
+        slot.qty.setText('');
+      }
+      const selected = !snap.oarSelected && snap.selected === i && !locked;
+      slot.bg.setStrokeStyle(selected ? 2 : 1, selected ? 0xe8bf5e : Phaser.Display.Color.HexStringToColor(C.outline).color);
+    });
+  }
+
+  // ------------------------------------------------------------ toasts
+
+  private toast(text: string): void {
+    const t = this.add
+      .text(GAME_WIDTH / 2, this.toastY, text, {
+        ...FONT,
+        fontSize: '8px',
+        color: PAPER,
+        backgroundColor: INK,
+        padding: { x: 4, y: 2 }
+      })
+      .setOrigin(0.5)
+      .setDepth(20);
+    this.tweens.add({
+      targets: t,
+      y: this.toastY - 14,
+      alpha: 0,
+      delay: 1600,
+      duration: 500,
+      onComplete: () => t.destroy()
+    });
+  }
+
+  // ------------------------------------------------------------ enemy warnings
+
+  private drawEnemyWarnings(): void {
+    this.warnGfx.clear();
+    if (!this.game_.enemies || this.game_.dayNight.phase !== 'night') return;
+    const cam = this.game_.cameras.main;
+    this.game_.enemies.each((e) => {
+      const sx = e.x - cam.scrollX;
+      if (sx >= -10 && sx <= GAME_WIDTH + 10) return; // on screen
+      const edgeX = sx < 0 ? 6 : GAME_WIDTH - 6;
+      const y = Phaser.Math.Clamp(e.y, 30, GAME_HEIGHT - 30);
+      const dir = sx < 0 ? -1 : 1;
+      this.warnGfx.fillStyle(0xc33b2b, 0.85);
+      this.warnGfx.fillTriangle(edgeX + dir * 4, y, edgeX - dir * 3, y - 4, edgeX - dir * 3, y + 4);
+    });
+  }
+
+  // ------------------------------------------------------------ trader shop
+
+  private openShop(name: string): void {
+    this.closeShop();
+    const panel = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2).setDepth(30);
+    this.shopPanel = panel;
+    this.buildShopContents(panel, name);
+  }
+
+  private refreshShop(): void {
+    if (!this.shopPanel) return;
+    const name = this.game_.trader.name;
+    this.shopPanel.removeAll(true);
+    this.buildShopContents(this.shopPanel, name);
+  }
+
+  private buildShopContents(panel: Phaser.GameObjects.Container, name: string): void {
+    const W = 300;
+    const H = 210;
+    const bg = this.add
+      .rectangle(0, 0, W, H, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.97)
+      .setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(C.outline).color);
+    panel.add(bg);
+    panel.add(
+      this.add
+        .text(0, -H / 2 + 10, `${name.toUpperCase()}'S RIVERSIDE GOODS`, { ...FONT, fontSize: '10px', color: PAPER })
+        .setOrigin(0.5)
+    );
+    panel.add(
+      this.add
+        .text(0, -H / 2 + 22, this.game_.trader.greeting(), { ...FONT, fontSize: '7px', color: '#b3a686' })
+        .setOrigin(0.5)
+    );
+
+    const inv = this.game_.inventory;
+    const coins = this.game_.coins;
+
+    // BUY column
+    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 34, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
+    this.game_.trader.stock.forEach((s, i) => {
+      const def = ItemRegistry.get(s.itemId);
+      const y = -H / 2 + 48 + i * 15;
+      panel.add(this.add.image(-W / 2 + 18, y, def.icon).setScale(0.9));
+      panel.add(
+        this.add.text(-W / 2 + 28, y - 4, `${def.name} — ${s.buyPrice}c`, { ...FONT, fontSize: '7px', color: PAPER })
+      );
+      const canBuy = coins >= s.buyPrice;
+      const btn = this.add
+        .text(-W / 2 + 118, y - 5, '[buy]', { ...FONT, fontSize: '8px', color: canBuy ? '#90ff70' : '#666' })
+        .setInteractive({ useHandCursor: canBuy });
+      btn.on('pointerdown', () =>
+        eventBus.emit(GameEvent.TradeAction, { kind: 'buy', itemId: s.itemId, price: s.buyPrice })
+      );
+      panel.add(btn);
+    });
+
+    // SELL column
+    panel.add(this.add.text(20, -H / 2 + 34, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
+    const sellable = inv.slots
+      .map((s, idx) => ({ s, idx }))
+      .filter((e) => e.s)
+      .slice(0, 8);
+    sellable.forEach((entry, i) => {
+      const stack = entry.s!;
+      const def = ItemRegistry.get(stack.itemId);
+      const y = -H / 2 + 48 + i * 15;
+      panel.add(this.add.image(28, y, def.icon).setScale(0.9));
+      panel.add(
+        this.add.text(38, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
+          ...FONT,
+          fontSize: '7px',
+          color: PAPER
+        })
+      );
+      const btn = this.add
+        .text(126, y - 5, '[sell]', { ...FONT, fontSize: '8px', color: '#e8bf5e' })
+        .setInteractive({ useHandCursor: true });
+      btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'sell', itemId: stack.itemId }));
+      panel.add(btn);
+    });
+    if (sellable.length === 0) {
+      panel.add(this.add.text(28, -H / 2 + 48, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
+    }
+
+    // CRAFT row
+    const recipe = RecipeRegistry.all()[0];
+    const have = inv.countOf('cloth');
+    const craftY = H / 2 - 36;
+    panel.add(this.add.text(-W / 2 + 12, craftY - 8, 'CRAFT', { ...FONT, fontSize: '8px', color: '#7fa3b0' }));
+    panel.add(
+      this.add.text(-W / 2 + 12, craftY + 2, `${recipe.blurb} (cloth: ${have}/9)`, {
+        ...FONT,
+        fontSize: '7px',
+        color: PAPER
+      })
+    );
+    const canCraftNow = have >= 9;
+    const craftBtn = this.add
+      .text(W / 2 - 50, craftY + 1, '[craft]', { ...FONT, fontSize: '8px', color: canCraftNow ? '#90ff70' : '#666' })
+      .setInteractive({ useHandCursor: canCraftNow });
+    craftBtn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'craft', recipeId: recipe.id }));
+    panel.add(craftBtn);
+
+    panel.add(
+      this.add.text(0, H / 2 - 16, `coins: ${coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' }).setOrigin(0.5)
+    );
+    const close = this.add
+      .text(W / 2 - 12, -H / 2 + 10, 'X', {
+        ...FONT,
+        fontSize: '10px',
+        color: PAPER,
+        backgroundColor: '#a83a2e',
+        padding: { x: 3, y: 1 }
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    close.on('pointerdown', () => this.game_.closeTrader());
+    panel.add(close);
+  }
+
+  private closeShop(): void {
+    this.shopPanel?.destroy();
+    this.shopPanel = undefined;
+  }
+}

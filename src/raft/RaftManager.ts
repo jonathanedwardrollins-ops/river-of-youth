@@ -1,0 +1,304 @@
+import Phaser from 'phaser';
+import { RaftGrid, RaftTileData, cellKey } from './RaftGrid';
+import { StructureManager } from './StructureManager';
+import { RaftConfig } from '../config/BalanceConfig';
+import { TILE } from '../config/GameConfig';
+import type { RiverChunkManager } from '../world/RiverChunkManager';
+
+export interface TileLossEvent {
+  worldX: number;
+  worldY: number;
+  cellKeys: string[];
+  reason: 'destroyed' | 'detached';
+}
+
+/**
+ * Presentation + physics wrapper around the pure RaftGrid. The raft is a
+ * real world object: a container of tile sprites at a world position, moved
+ * by the current and oar steering with momentum and drag.
+ */
+export class RaftManager {
+  grid: RaftGrid;
+  structures = new StructureManager();
+  container: Phaser.GameObjects.Container;
+  /** World position of grid cell (0,0)'s top-left corner. */
+  x: number;
+  y: number;
+  vx = 0;
+  vy = 0;
+  tilesBuiltTotal = 0;
+  maxTilesEver: number;
+  onTilesLost?: (ev: TileLossEvent) => void;
+  onChanged?: () => void;
+
+  private tileSprites = new Map<string, Phaser.GameObjects.Container>();
+  private structureSprites = new Map<string, Phaser.GameObjects.Image>();
+
+  constructor(
+    private scene: Phaser.Scene,
+    private river: RiverChunkManager,
+    startX: number,
+    startY: number
+  ) {
+    this.grid = new RaftGrid(0, 0, RaftConfig.tileMaxHealth);
+    for (const t of RaftConfig.startTiles) {
+      if (!this.grid.has(t.x, t.y)) this.grid.addTile(t.x, t.y, RaftConfig.tileMaxHealth);
+    }
+    this.maxTilesEver = this.grid.count;
+    this.x = startX;
+    this.y = startY;
+    this.container = scene.add.container(startX, startY);
+    this.container.setDepth(5);
+    this.rebuildSprites();
+  }
+
+  // ------------------------------------------------------------ geometry
+
+  cellToWorld(gx: number, gy: number): { x: number; y: number } {
+    return { x: this.x + gx * TILE, y: this.y + gy * TILE };
+  }
+
+  cellCenter(gx: number, gy: number): { x: number; y: number } {
+    const p = this.cellToWorld(gx, gy);
+    return { x: p.x + TILE / 2, y: p.y + TILE / 2 };
+  }
+
+  worldToCell(wx: number, wy: number): { gx: number; gy: number } {
+    return { gx: Math.floor((wx - this.x) / TILE), gy: Math.floor((wy - this.y) / TILE) };
+  }
+
+  /** Is this world point standing on a raft tile? */
+  isOnRaft(wx: number, wy: number): boolean {
+    const { gx, gy } = this.worldToCell(wx, wy);
+    return this.grid.has(gx, gy);
+  }
+
+  /** Does a structure block this world point? */
+  blockedByStructure(wx: number, wy: number): boolean {
+    const { gx, gy } = this.worldToCell(wx, wy);
+    const s = this.structures.at(cellKey(gx, gy));
+    return !!s && s.def.collides;
+  }
+
+  /** Tiles with at least one exposed orthogonal side (for enemy targeting). */
+  edgeTiles(): RaftTileData[] {
+    return this.grid.all().filter((t) => !(
+      this.grid.has(t.x + 1, t.y) &&
+      this.grid.has(t.x - 1, t.y) &&
+      this.grid.has(t.x, t.y + 1) &&
+      this.grid.has(t.x, t.y - 1)
+    ));
+  }
+
+  // ------------------------------------------------------------ movement
+
+  /**
+   * @param steerX -1..1 oar input (only applied when player is steering)
+   * @param steerY -1..1
+   */
+  update(dt: number, steerX: number, steerY: number): void {
+    // Current pushes the raft toward its downstream drift speed.
+    const targetVx = RaftConfig.currentSpeed;
+    this.vx += (targetVx - this.vx) * Math.min(1, dt * 0.8);
+    // Oar steering: vertical stronger than horizontal.
+    this.vx += steerX * RaftConfig.steerAccelX * dt;
+    this.vy += steerY * RaftConfig.steerAccelY * dt;
+    // Drag on the steered axes.
+    const drag = Math.exp(-RaftConfig.drag * dt);
+    this.vy *= drag;
+    if (steerX === 0) this.vx += (targetVx - this.vx) * Math.min(1, dt * 1.5);
+    this.vx = Phaser.Math.Clamp(this.vx, -RaftConfig.maxSpeedX, RaftConfig.currentSpeed + RaftConfig.maxSpeedX);
+    this.vy = Phaser.Math.Clamp(this.vy, -RaftConfig.maxSpeedY, RaftConfig.maxSpeedY);
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.constrainToChannel();
+    this.container.setPosition(Math.round(this.x), Math.round(this.y));
+  }
+
+  /** Keeps every raft tile inside the water channel. */
+  private constrainToChannel(): void {
+    if (this.grid.count === 0) return;
+    const b = this.grid.bounds();
+    const left = this.x + b.minX * TILE;
+    const right = this.x + (b.maxX + 1) * TILE;
+    const topEdge = () => Math.max(this.river.bankY(left, 'top'), this.river.bankY(right, 'top'));
+    const botEdge = () => Math.min(this.river.bankY(left, 'bottom'), this.river.bankY(right, 'bottom'));
+    const topY = this.y + b.minY * TILE;
+    const botY = this.y + (b.maxY + 1) * TILE;
+    const t = topEdge();
+    const bo = botEdge();
+    if (topY < t) {
+      this.y += t - topY;
+      if (this.vy < 0) this.vy = 0;
+    }
+    if (botY > bo) {
+      this.y -= botY - bo;
+      if (this.vy > 0) this.vy = 0;
+    }
+  }
+
+  // ------------------------------------------------------------ building
+
+  canPlaceAt(gx: number, gy: number, hasWood: boolean): boolean {
+    if (!hasWood) return false;
+    if (!this.grid.canPlace(gx, gy)) return false;
+    // Must not overlap land.
+    const c = this.cellCenter(gx, gy);
+    const corners = [
+      [c.x - TILE / 2 + 1, c.y - TILE / 2 + 1],
+      [c.x + TILE / 2 - 1, c.y - TILE / 2 + 1],
+      [c.x - TILE / 2 + 1, c.y + TILE / 2 - 1],
+      [c.x + TILE / 2 - 1, c.y + TILE / 2 - 1]
+    ];
+    return corners.every(([px, py]) => this.river.isWater(px, py));
+  }
+
+  placeTile(gx: number, gy: number): boolean {
+    this.grid.addTile(gx, gy, RaftConfig.tileMaxHealth);
+    this.tilesBuiltTotal += 1;
+    this.maxTilesEver = Math.max(this.maxTilesEver, this.grid.count);
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
+  // ------------------------------------------------------------ damage
+
+  /**
+   * Damages the tile at a grid cell (structure on it soaks first).
+   * Notifies listeners about destroyed/detached tiles.
+   */
+  damageCell(gx: number, gy: number, amount: number): void {
+    const key = cellKey(gx, gy);
+    const { leftover, broke } = this.structures.absorbDamage(key, amount);
+    if (broke) this.removeStructureSprite(key);
+    if (leftover <= 0) {
+      this.refreshTile(gx, gy);
+      return;
+    }
+    const result = this.grid.damageTile(gx, gy, leftover);
+    if (!result.tile) return;
+    if (result.destroyed) {
+      const lost: string[] = [key];
+      const center = this.cellCenter(gx, gy);
+      // Structure directly on a destroyed tile goes down with it.
+      if (this.structures.at(key)) {
+        this.structures.remove(key);
+        this.removeStructureSprite(key);
+      }
+      for (const det of result.detached) {
+        const dk = cellKey(det.x, det.y);
+        lost.push(dk);
+        if (this.structures.at(dk)) {
+          this.structures.remove(dk);
+          this.removeStructureSprite(dk);
+        }
+        this.spawnDetachedDebris(det);
+      }
+      this.rebuildSprites();
+      this.onTilesLost?.({ worldX: center.x, worldY: center.y, cellKeys: lost, reason: 'destroyed' });
+      this.onChanged?.();
+    } else {
+      this.refreshTile(gx, gy);
+    }
+  }
+
+  /** Nearest raft tile cell to a world point, or null. */
+  nearestEdgeCell(wx: number, wy: number): { gx: number; gy: number; x: number; y: number } | null {
+    let best: { gx: number; gy: number; x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (const t of this.edgeTiles()) {
+      const c = this.cellCenter(t.x, t.y);
+      const d = Phaser.Math.Distance.Between(wx, wy, c.x, c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { gx: t.x, gy: t.y, x: c.x, y: c.y };
+      }
+    }
+    return best;
+  }
+
+  private spawnDetachedDebris(tile: RaftTileData): void {
+    const c = this.cellCenter(tile.x, tile.y);
+    const img = this.scene.add.image(c.x, c.y, 'debris').setDepth(4);
+    const drift = 15 + Math.random() * 20;
+    this.scene.tweens.add({
+      targets: img,
+      x: c.x + drift * 3,
+      y: c.y + (Math.random() - 0.5) * 30,
+      angle: (Math.random() - 0.5) * 90,
+      alpha: 0,
+      duration: 4000,
+      onComplete: () => img.destroy()
+    });
+  }
+
+  // ------------------------------------------------------------ sprites
+
+  /** Rebuilds tile sprites and edge trim after any layout change. */
+  rebuildSprites(): void {
+    for (const s of this.tileSprites.values()) s.destroy();
+    this.tileSprites.clear();
+    for (const t of this.grid.all()) {
+      const holder = this.scene.add.container(t.x * TILE, t.y * TILE);
+      const frame = this.damageFrame(t);
+      const img = this.scene.add.image(0, 0, 'raft-tile', frame).setOrigin(0, 0);
+      holder.add(img);
+      // Edge trim on exposed sides.
+      const edges: Array<[number, number, number]> = [];
+      if (!this.grid.has(t.x, t.y - 1)) edges.push([0, 0, 0]);
+      if (!this.grid.has(t.x, t.y + 1)) edges.push([TILE, TILE, 180]);
+      if (!this.grid.has(t.x - 1, t.y)) edges.push([0, TILE, 270]);
+      if (!this.grid.has(t.x + 1, t.y)) edges.push([TILE, 0, 90]);
+      for (const [ex, ey, ang] of edges) {
+        const e = this.scene.add.image(ex, ey, 'raft-edge').setOrigin(0, 0).setAngle(ang);
+        holder.add(e);
+      }
+      if (t.x === this.grid.core.x && t.y === this.grid.core.y) {
+        holder.add(this.scene.add.image(0, 0, 'raft-core-mark').setOrigin(0, 0));
+      }
+      this.container.add(holder);
+      this.tileSprites.set(cellKey(t.x, t.y), holder);
+    }
+    // Structures on top.
+    for (const s of this.structureSprites.values()) s.destroy();
+    this.structureSprites.clear();
+    for (const inst of this.structures.all()) {
+      const [gx, gy] = inst.cellKey.split(',').map(Number);
+      const img = this.scene.add
+        .image(gx * TILE + TILE / 2, gy * TILE + TILE / 2, inst.def.sprite)
+        .setDepth(1);
+      this.container.add(img);
+      this.structureSprites.set(inst.cellKey, img);
+    }
+  }
+
+  private refreshTile(gx: number, gy: number): void {
+    const holder = this.tileSprites.get(cellKey(gx, gy));
+    const tile = this.grid.get(gx, gy);
+    if (!holder || !tile) return;
+    const img = holder.getAt(0) as Phaser.GameObjects.Image;
+    img.setFrame(this.damageFrame(tile));
+    // Hit flash
+    img.setTintFill(0xffffff);
+    this.scene.time.delayedCall(70, () => img.clearTint());
+  }
+
+  private damageFrame(t: RaftTileData): number {
+    const ratio = t.health / t.maxHealth;
+    if (ratio > 0.75) return 0;
+    if (ratio > 0.5) return 1;
+    if (ratio > 0.25) return 2;
+    return 3;
+  }
+
+  private removeStructureSprite(key: string): void {
+    this.structureSprites.get(key)?.destroy();
+    this.structureSprites.delete(key);
+  }
+
+  destroy(): void {
+    this.container.destroy();
+  }
+}

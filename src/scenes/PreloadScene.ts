@@ -1,0 +1,40 @@
+import Phaser from 'phaser';
+import { generateAllTextures } from '../gfx/TextureFactory';
+
+/**
+ * No files to download — all art is generated procedurally here, and
+ * animations are registered once for the whole game.
+ */
+export class PreloadScene extends Phaser.Scene {
+  constructor() {
+    super('Preload');
+  }
+
+  create(): void {
+    generateAllTextures(this, this.registry.get('seed') as number);
+    this.createAnims();
+    this.scene.start('Menu');
+  }
+
+  private createAnims(): void {
+    const mk = (key: string, tex: string, frames: number[], frameRate: number, repeat = -1) => {
+      if (this.anims.exists(key)) return;
+      this.anims.create({
+        key,
+        frames: frames.map((f) => ({ key: tex, frame: f })),
+        frameRate,
+        repeat
+      });
+    };
+    for (const dir of ['down', 'up', 'side', 'side-l']) {
+      mk(`player-${dir}-walk`, `player-${dir}`, [1, 0, 2, 0], 8);
+    }
+    mk('player-swim', 'player-swim', [0, 1], 4);
+    mk('piranha-swim', 'piranha', [0, 1], 6);
+    mk('piranha-bite', 'piranha', [2, 0], 8, 0);
+    mk('mosquito-fly', 'mosquito', [0, 1], 14);
+    mk('croc-swim', 'croc', [0, 1], 3);
+    mk('croc-bite', 'croc', [2, 0], 6, 0);
+    mk('water-flow', 'water', [0, 1, 2, 3], 5);
+  }
+}

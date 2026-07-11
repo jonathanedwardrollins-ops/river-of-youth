@@ -1,0 +1,825 @@
+import Phaser from 'phaser';
+import { DEBUG_KEY, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
+import {
+  DayNightConfig,
+  PlayerConfig,
+  RaftConfig,
+  StartingLoadout,
+  TraderConfig,
+  WorldGenConfig
+} from '../config/BalanceConfig';
+import { Rng } from '../core/Rng';
+import { eventBus, GameEvent, resetEventBus } from '../core/EventBus';
+import { RiverChunkManager } from '../world/RiverChunkManager';
+import { DayNightSystem } from '../world/DayNightSystem';
+import { RaftManager } from '../raft/RaftManager';
+import { Player } from '../entities/Player';
+import { InventoryManager } from '../systems/InventoryManager';
+import { InventoryPiles } from '../systems/InventoryPiles';
+import { CombatSystem } from '../systems/CombatSystem';
+import { ProjectileManager } from '../entities/ProjectileManager';
+import { PickupManager, Pickup } from '../entities/PickupManager';
+import { EnemyDirector } from '../entities/enemies/EnemyDirector';
+import type { EnemyContext } from '../entities/enemies/EnemyBase';
+import { Piranha } from '../entities/enemies/Piranha';
+import { TraderSystem, Trade } from '../systems/TraderSystem';
+import { RecipeRegistry, canCraft, craft } from '../items/RecipeRegistry';
+import { ItemRegistry } from '../items/ItemRegistry';
+import { AudioManager } from '../audio/AudioManager';
+import { C, hexInt } from '../gfx/Palette';
+
+export interface RunStats {
+  enemiesKilled: number;
+  tilesBuilt: number;
+  itemsCollected: number;
+  day: number;
+  cause: string;
+}
+
+export class GameScene extends Phaser.Scene {
+  // Systems
+  river!: RiverChunkManager;
+  dayNight!: DayNightSystem;
+  raft!: RaftManager;
+  player!: Player;
+  inventory!: InventoryManager;
+  piles!: InventoryPiles;
+  combat!: CombatSystem;
+  projectiles!: ProjectileManager;
+  pickups!: PickupManager;
+  enemies!: EnemyDirector;
+  trader!: TraderSystem;
+  rng!: Rng;
+  coins = 0;
+
+  // World visuals
+  private water!: Phaser.GameObjects.TileSprite;
+  private nightOverlay!: Phaser.GameObjects.Rectangle;
+  private leafTimer = 0;
+
+  // Input
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  buildMode = false;
+  private buildPreview!: Phaser.GameObjects.Rectangle;
+
+  // State
+  worldTimeScale = 1;
+  private gameEnded = false;
+  private itemsCollected = 0;
+  private pickupSpawnTimer = 0;
+  private prompt = '';
+
+  // Debug
+  debugVisible = false;
+  private debugText!: Phaser.GameObjects.Text;
+  private debugGfx!: Phaser.GameObjects.Graphics;
+
+  constructor() {
+    super('Game');
+  }
+
+  create(): void {
+    resetEventBus();
+    this.gameEnded = false;
+    this.worldTimeScale = 1;
+    this.buildMode = false;
+    this.itemsCollected = 0;
+    this.coins = StartingLoadout.coins;
+
+    const seed = this.registry.get('seed') as number;
+    this.rng = new Rng(seed ^ 0xabcdef);
+    this.river = new RiverChunkManager(this, seed);
+    this.dayNight = new DayNightSystem();
+
+    // Animated water base layer (screen-locked, tile-scrolled).
+    this.water = this.add
+      .tileSprite(0, 0, GAME_WIDTH + 32, GAME_HEIGHT, 'water')
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setDepth(0);
+    this.time.addEvent({
+      delay: 220,
+      loop: true,
+      callback: () => {
+        const frame = (Math.floor(this.time.now / 220) % 4).toString();
+        this.water.setFrame(frame);
+      }
+    });
+
+    // Raft + player
+    const startX = 120;
+    this.raft = new RaftManager(this, this.river, startX, GAME_HEIGHT / 2 - TILE);
+    this.raft.structures.place('crate', '1,0');
+    this.raft.rebuildSprites();
+    const spawn = this.raft.cellCenter(0, 1);
+    this.player = new Player(this, this.raft, this.river, spawn.x, spawn.y);
+
+    // Inventory
+    this.inventory = new InventoryManager(this.raft.grid.count);
+    this.inventory.add('wood', StartingLoadout.wood);
+    this.inventory.add('food', StartingLoadout.food);
+    this.inventory.onChanged = () => this.onInventoryChanged();
+    this.piles = new InventoryPiles(this.raft, this.inventory);
+
+    this.pickups = new PickupManager(this, this.river);
+
+    // Enemies
+    const ctx: EnemyContext = {
+      scene: this,
+      player: this.player,
+      raft: this.raft,
+      river: this.river,
+      onEnemyHitPlayer: (dmg, x, y) => this.damageNumber(x, y, dmg, '#d85a4a'),
+      onEnemyHitTile: (dmg, gx, gy) => {
+        this.raft.damageCell(gx, gy, dmg);
+        const c = this.raft.cellCenter(gx, gy);
+        this.woodParticles(c.x, c.y, 4);
+        this.damageNumber(c.x, c.y, dmg, '#e8bf5e');
+        this.sfx('wood-crack');
+      },
+      onEnemyDied: () => {},
+      sfx: (n) => this.sfx(n),
+      shake: (i) => this.cameras.main.shake(180, i)
+    };
+    this.enemies = new EnemyDirector(ctx, new Rng(seed ^ 0x5eed));
+
+    this.projectiles = new ProjectileManager(this, this.enemies, {
+      onHitEnemy: (e, dmg, x, y) => this.damageNumber(x, y, dmg, '#ffffff'),
+      onLanded: (x, y, recoverAs, bait) => {
+        if (recoverAs) this.pickups.spawn(recoverAs, x, y, 1);
+        if (bait) {
+          this.pickups.spawn('food', x, y, 1, { bait: true });
+          this.redirectPiranhasToBait(x, y);
+        }
+        if (this.river.isWater(x, y)) this.splash(x, y);
+      }
+    });
+
+    this.combat = new CombatSystem(this.player, this.inventory, this.projectiles, this.enemies, {
+      sfx: (n) => this.sfx(n),
+      onMeleeSwing: (x, y, angle) => {
+        const fx = this.add.image(x, y, 'fx-swing').setDepth(6.4).setRotation(angle);
+        this.tweens.add({
+          targets: fx,
+          alpha: 0,
+          rotation: angle + 0.7,
+          duration: 160,
+          onComplete: () => fx.destroy()
+        });
+      },
+      onEnemyHit: (e, dmg) => this.damageNumber(e.x, e.y - 6, dmg, '#ffffff'),
+      toast: (t) => eventBus.emit(GameEvent.Toast, { text: t })
+    });
+
+    this.trader = new TraderSystem(this, this.river, new Rng(seed ^ 0x7ade));
+
+    // Raft callbacks
+    this.raft.onChanged = () => this.onRaftChanged();
+    this.raft.onTilesLost = (ev) => this.onTilesLost(ev);
+
+    // Night overlay (below UI scene, above world)
+    this.nightOverlay = this.add
+      .rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, hexInt(C.night), 1)
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setDepth(20)
+      .setAlpha(0);
+
+    // Build preview
+    this.buildPreview = this.add
+      .rectangle(0, 0, TILE, TILE, 0x00ff00, 0.3)
+      .setOrigin(0)
+      .setVisible(false)
+      .setDepth(7)
+      .setStrokeStyle(1, 0xffffff, 0.6);
+
+    this.setupInput();
+    this.setupDayNight();
+
+    // Camera: manual horizontal scroll; world is one screen tall.
+    this.cameras.main.setScroll(this.raftCenterX() - GAME_WIDTH * 0.45, 0);
+
+    eventBus.on(GameEvent.PlayerDied, ({ cause }: { cause: string }) => {
+      this.lastDeathCause = cause;
+    });
+
+    // Debug overlay
+    this.debugGfx = this.add.graphics().setDepth(30).setVisible(false);
+    this.debugText = this.add
+      .text(4, 42, '', { fontFamily: 'monospace', fontSize: '8px', color: '#7CFC00' })
+      .setScrollFactor(0)
+      .setDepth(31)
+      .setVisible(false);
+
+    // UI overlay scene runs alongside.
+    this.scene.launch('UI');
+
+    // First day setup
+    this.trader.spawnForDay(this.cameras.main.scrollX);
+    this.seedInitialPickups();
+    AudioManager.instance.startRiver();
+    this.onRaftChanged();
+    this.onInventoryChanged();
+    eventBus.emit(GameEvent.PlayerHealthChanged, { health: this.player.health, max: this.player.maxHealth });
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+  }
+
+  // ------------------------------------------------------------ input
+
+  private setupInput(): void {
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('W,A,S,D,E,B,Q,M,TAB,SHIFT,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO') as Record<
+      string,
+      Phaser.Input.Keyboard.Key
+    >;
+
+    kb.on('keydown-ESC', () => {
+      if (this.trader.open) {
+        this.closeTrader();
+      } else if (this.buildMode) {
+        this.setBuildMode(false);
+      } else if (!this.gameEnded) {
+        this.scene.launch('Pause');
+        this.scene.pause();
+        this.scene.pause('UI');
+      }
+    });
+    kb.on('keydown-B', () => !this.trader.open && this.setBuildMode(!this.buildMode));
+    kb.on('keydown-Q', () => this.selectOar());
+    kb.on('keydown-TAB', (ev: KeyboardEvent) => {
+      ev.preventDefault?.();
+      this.selectOar();
+    });
+    kb.on('keydown-M', () => {
+      const muted = AudioManager.instance.toggleMute();
+      eventBus.emit(GameEvent.Toast, { text: muted ? 'Audio muted' : 'Audio on' });
+    });
+    kb.on(`keydown-${DEBUG_KEY}`, () => this.toggleDebug());
+    kb.on('keydown-E', () => this.interact());
+
+    const slotKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'ZERO'];
+    slotKeys.forEach((k, i) => {
+      kb.on(`keydown-${k}`, () => {
+        if (i < this.inventory.capacity) {
+          this.combat.oarSelected = false;
+          this.inventory.select(i);
+          this.sfx('click');
+        }
+      });
+    });
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.trader.open || this.gameEnded) return;
+      if (pointer.leftButtonDown()) {
+        const wp = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+        if (this.buildMode) this.tryPlaceTile(wp.x, wp.y);
+        else this.combat.attack(wp.x, wp.y);
+      }
+    });
+
+    // UI-driven events
+    eventBus.on(GameEvent.HotbarSelected, ({ slot }: { slot: number }) => {
+      if (slot === -1) this.selectOar();
+      else if (slot < this.inventory.capacity) {
+        this.combat.oarSelected = false;
+        this.inventory.select(slot);
+      }
+    });
+    eventBus.on(GameEvent.DropRequested, ({ slot, all }: { slot: number; all: boolean }) => {
+      this.dropFromSlot(slot, all);
+    });
+    eventBus.on(
+      GameEvent.TradeAction,
+      (payload: { kind: 'buy' | 'sell' | 'craft'; itemId?: string; price?: number; recipeId?: string }) => {
+        this.handleTrade(payload);
+      }
+    );
+  }
+
+  private selectOar(): void {
+    this.combat.oarSelected = true;
+    this.onInventoryChanged();
+    this.sfx('click');
+  }
+
+  // ------------------------------------------------------------ day/night
+
+  private setupDayNight(): void {
+    this.dayNight.onPhaseChanged = (phase, day) => {
+      eventBus.emit(GameEvent.PhaseChanged, { phase, day });
+      if (phase === 'night') {
+        this.sfx('night');
+        this.trader.despawn();
+        this.enemies.startNight(day);
+        eventBus.emit(GameEvent.Toast, { text: 'Night falls… something stirs in the water.' });
+      } else {
+        this.sfx('day');
+        this.enemies.endNight();
+        this.trader.spawnForDay(this.cameras.main.scrollX);
+        eventBus.emit(GameEvent.DayStarted, { day });
+        eventBus.emit(GameEvent.Toast, { text: `Day ${day} — the river carries you on.` });
+      }
+    };
+  }
+
+  // ------------------------------------------------------------ update
+
+  update(_time: number, deltaMs: number): void {
+    if (this.gameEnded) return;
+    const dt = Math.min(0.05, deltaMs / 1000) * this.worldTimeScale;
+    if (dt <= 0) return;
+
+    this.dayNight.update(dt);
+    this.nightOverlay.setAlpha(this.dayNight.darkness * DayNightConfig.nightOverlayAlpha);
+
+    // Steering: oar readied while standing on the raft.
+    const moveX = (this.keys.A.isDown ? -1 : 0) + (this.keys.D.isDown ? 1 : 0);
+    const moveY = (this.keys.W.isDown ? -1 : 0) + (this.keys.S.isDown ? 1 : 0);
+    // Steering requires the oar explicitly readied (Q/Tab), not just the
+    // oar-as-fallback-weapon — otherwise you could never step off the raft.
+    const steering = this.combat.oarSelected && this.player.state === 'raft' && !this.player.dead;
+    const prevRaftX = this.raft.x;
+    const prevRaftY = this.raft.y;
+    this.raft.update(dt, steering ? moveX : 0, steering ? moveY : 0);
+    const raftDx = this.raft.x - prevRaftX;
+    const raftDy = this.raft.y - prevRaftY;
+
+    const pointer = this.input.activePointer;
+    const aim = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    const wasState = this.player.state;
+    this.player.update(
+      dt,
+      { moveX, moveY, aimX: aim.x, aimY: aim.y },
+      raftDx,
+      raftDy,
+      steering
+    );
+    if (wasState !== 'swim' && this.player.state === 'swim') {
+      this.splash(this.player.x, this.player.y);
+      this.sfx('splash');
+    }
+
+    this.combat.update(dt);
+    this.projectiles.update(dt);
+    this.pickups.update(dt, this.cameras.main.scrollX);
+    this.enemies.update(dt, this.cameras.main.scrollX);
+    this.trader.update(this.player.x, this.player.y);
+
+    this.updateCamera(dt);
+    this.river.update(this.cameras.main.scrollX);
+    this.water.tilePositionX = this.cameras.main.scrollX;
+
+    this.collectPickups();
+    this.spawnDriftingPickups(dt);
+    this.updateBuildPreview(aim);
+    this.updatePrompt();
+    this.updateAmbient(dt);
+    if (this.debugVisible) this.updateDebug();
+
+    // Lose conditions
+    if (this.player.dead) {
+      this.endGame(this.lastDeathCause || 'succumbed to the river');
+    } else if (this.raft.grid.count === 0) {
+      this.endGame('the raft was torn apart');
+    }
+  }
+
+  private raftCenterX(): number {
+    const b = this.raft.grid.count > 0 ? this.raft.grid.bounds() : { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    return this.raft.x + ((b.minX + b.maxX + 1) / 2) * TILE;
+  }
+
+  private updateCamera(dt: number): void {
+    const cam = this.cameras.main;
+    // Keep the raft ~45% across the screen; ease toward it.
+    let target = this.raftCenterX() - GAME_WIDTH * 0.45;
+    // Never let the player leave the frame.
+    const margin = 30;
+    target = Phaser.Math.Clamp(
+      target,
+      this.player.x + margin - GAME_WIDTH,
+      this.player.x - margin
+    );
+    cam.scrollX += (target - cam.scrollX) * Math.min(1, dt * 3);
+  }
+
+  private updateAmbient(dt: number): void {
+    // Drifting leaves on the water.
+    this.leafTimer -= dt;
+    if (this.leafTimer <= 0) {
+      this.leafTimer = 1.2 + Math.random() * 2;
+      const cam = this.cameras.main;
+      const wp = this.river.randomWaterPoint(this.rng, cam.scrollX + GAME_WIDTH, cam.scrollX + GAME_WIDTH + 40);
+      const leaf = this.add.image(wp.x, wp.y, 'p-leaf').setDepth(3).setAlpha(0.9);
+      this.tweens.add({
+        targets: leaf,
+        x: wp.x - GAME_WIDTH - 80,
+        y: wp.y + (Math.random() - 0.5) * 30,
+        angle: 360,
+        duration: 26000,
+        onComplete: () => leaf.destroy()
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ pickups
+
+  private seedInitialPickups(): void {
+    const cam = this.cameras.main;
+    for (let i = 0; i < 6; i++) {
+      const wp = this.river.randomWaterPoint(this.rng, cam.scrollX + 100, cam.scrollX + GAME_WIDTH + 300);
+      this.pickups.spawn(this.rng.chance(0.6) ? 'wood' : this.rng.pick(['food', 'cloth', 'coconut']), wp.x, wp.y);
+    }
+  }
+
+  private spawnDriftingPickups(dt: number): void {
+    if (this.dayNight.phase !== 'day') return;
+    this.pickupSpawnTimer -= dt;
+    if (this.pickupSpawnTimer > 0) return;
+    // Average pickupsPerChunk over the time a chunk takes to drift past.
+    const chunkSeconds = (WorldGenConfig.chunkTiles * TILE) / Math.max(8, RaftConfig.currentSpeed);
+    this.pickupSpawnTimer = chunkSeconds / WorldGenConfig.pickupsPerChunk;
+    const cam = this.cameras.main;
+    const x0 = cam.scrollX + GAME_WIDTH + 20;
+    const x1 = x0 + 120;
+    const roll = this.rng.next();
+    const itemId =
+      roll < 0.45 ? 'wood' : roll < 0.62 ? 'food' : roll < 0.76 ? 'cloth' : roll < 0.86 ? 'coconut' : roll < 0.95 ? 'arrow' : 'spear';
+    if (this.rng.chance(0.72)) {
+      const wp = this.river.randomWaterPoint(this.rng, x0, x1);
+      this.pickups.spawn(itemId, wp.x, wp.y);
+    } else {
+      const bp = this.river.randomBankPoint(this.rng, x0, x1, 10);
+      this.pickups.spawn(itemId, bp.x, bp.y);
+    }
+  }
+
+  private collectPickups(): void {
+    // Player touch
+    const p = this.pickups.collectAt(this.player.x, this.player.y, 10);
+    if (p) this.collect(p);
+    // Raft sweep: floating items touching any tile edge
+    for (const t of this.raft.grid.all()) {
+      const c = this.raft.cellCenter(t.x, t.y);
+      const q = this.pickups.collectAt(c.x, c.y, TILE * 0.75);
+      if (q && q.floating) this.collect(q);
+    }
+  }
+
+  private collect(p: Pickup): void {
+    const added = this.inventory.add(p.itemId, p.qty);
+    if (added <= 0) {
+      eventBus.emit(GameEvent.Toast, { text: 'Inventory full' });
+      return;
+    }
+    p.qty -= added;
+    if (p.qty <= 0) this.pickups.remove(p);
+    this.itemsCollected += added;
+    this.sfx('pickup');
+    const def = ItemRegistry.get(p.itemId);
+    eventBus.emit(GameEvent.ItemPickedUp, { itemId: p.itemId, qty: added });
+    this.pickupText(this.player.x, this.player.y - 12, `+${added} ${def.name}`);
+  }
+
+  private dropFromSlot(slot: number, all: boolean): void {
+    const stack = this.inventory.slots[slot];
+    if (!stack) return;
+    const qty = all ? stack.qty : 1;
+    const removed = this.inventory.removeFromSlot(slot, qty);
+    if (!removed) return;
+    const dropX = this.player.x + (this.player.facing === 'left' ? -14 : 14);
+    this.pickups.spawnDropped(removed.itemId, dropX, this.player.y, removed.qty);
+    this.sfx('throw');
+  }
+
+  // ------------------------------------------------------------ build mode
+
+  setBuildMode(on: boolean): void {
+    this.buildMode = on;
+    this.buildPreview.setVisible(on);
+    eventBus.emit(GameEvent.BuildModeChanged, { on });
+    this.sfx('click');
+  }
+
+  private updateBuildPreview(aim: Phaser.Math.Vector2): void {
+    if (!this.buildMode) return;
+    const { gx, gy } = this.raft.worldToCell(aim.x, aim.y);
+    const pos = this.raft.cellToWorld(gx, gy);
+    const hasWood = this.inventory.countOf('wood') >= RaftConfig.woodPerTile;
+    const ok = this.raft.canPlaceAt(gx, gy, hasWood);
+    this.buildPreview.setPosition(Math.round(pos.x), Math.round(pos.y));
+    this.buildPreview.setFillStyle(ok ? 0x50c040 : 0xc04040, 0.35);
+    this.buildPreview.setStrokeStyle(1, ok ? 0x90ff70 : 0xff7070, 0.8);
+  }
+
+  private tryPlaceTile(wx: number, wy: number): void {
+    const { gx, gy } = this.raft.worldToCell(wx, wy);
+    const hasWood = this.inventory.countOf('wood') >= RaftConfig.woodPerTile;
+    if (!this.raft.canPlaceAt(gx, gy, hasWood)) {
+      this.sfx('invalid');
+      if (!hasWood) eventBus.emit(GameEvent.Toast, { text: 'Need wood to build' });
+      return;
+    }
+    this.inventory.remove('wood', RaftConfig.woodPerTile);
+    this.raft.placeTile(gx, gy);
+    const c = this.raft.cellCenter(gx, gy);
+    this.woodParticles(c.x, c.y, 6);
+    this.splash(c.x, c.y + 6);
+    this.sfx('place');
+  }
+
+  // ------------------------------------------------------------ interact / eat
+
+  private interact(): void {
+    if (this.gameEnded) return;
+    if (this.trader.open) return;
+    if (this.trader.playerInRange(this.player.x, this.player.y)) {
+      this.openTrader();
+      return;
+    }
+    // Eat selected food.
+    const stack = this.inventory.selectedStack();
+    if (!this.combat.oarSelected && stack) {
+      const def = ItemRegistry.get(stack.itemId);
+      if (def.food && this.player.health < this.player.maxHealth) {
+        this.inventory.remove(def.id, 1);
+        this.player.heal(def.food ?? PlayerConfig.eatHeal);
+        this.sfx('eat');
+        this.pickupText(this.player.x, this.player.y - 12, `+${def.food} HP`);
+      } else if (def.food) {
+        eventBus.emit(GameEvent.Toast, { text: 'Already at full health' });
+      }
+    }
+  }
+
+  private openTrader(): void {
+    this.trader.openShop();
+    this.worldTimeScale = TraderConfig.shopTimescale;
+    this.sfx('trader');
+  }
+
+  closeTrader(): void {
+    this.trader.closeShop();
+    this.worldTimeScale = 1;
+  }
+
+  private handleTrade(payload: {
+    kind: 'buy' | 'sell' | 'craft';
+    itemId?: string;
+    price?: number;
+    recipeId?: string;
+  }): void {
+    if (payload.kind === 'buy' && payload.itemId !== undefined && payload.price !== undefined) {
+      const result = Trade.buy(this.inventory, this.coins, payload.itemId, payload.price);
+      if (result === null) {
+        this.sfx('invalid');
+        eventBus.emit(GameEvent.Toast, { text: this.coins < payload.price ? 'Not enough coins' : 'No room' });
+        return;
+      }
+      this.coins = result;
+      this.sfx('coin');
+    } else if (payload.kind === 'sell' && payload.itemId !== undefined) {
+      const result = Trade.sell(this.inventory, this.coins, payload.itemId);
+      if (result === null) {
+        this.sfx('invalid');
+        return;
+      }
+      this.coins = result;
+      this.sfx('coin');
+    } else if (payload.kind === 'craft' && payload.recipeId) {
+      const recipe = RecipeRegistry.get(payload.recipeId);
+      if (!recipe) return;
+      if (!canCraft(recipe, this.inventory, this.coins)) {
+        this.sfx('invalid');
+        eventBus.emit(GameEvent.Toast, { text: 'Missing materials' });
+        return;
+      }
+      const res = craft(recipe, this.inventory, this.coins);
+      if (res.ok) {
+        this.coins = res.coins;
+        this.sfx('coin');
+        eventBus.emit(GameEvent.Toast, { text: `Crafted ${ItemRegistry.get(recipe.output.itemId).name}!` });
+      }
+    }
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+  }
+
+  // ------------------------------------------------------------ raft/inventory sync
+
+  private onRaftChanged(): void {
+    eventBus.emit(GameEvent.RaftChanged, {
+      tiles: this.raft.grid.count,
+      maxTiles: this.raft.maxTilesEver
+    });
+    // Capacity may shrink; evicted stacks fall in the water near the raft.
+    const evicted = this.inventory.setCapacityForTiles(this.raft.grid.count);
+    for (const stack of evicted) {
+      const c = this.raftCenterX();
+      this.pickups.spawnDropped(stack.itemId, c, this.raft.y + TILE, stack.qty);
+    }
+    if (evicted.length > 0) {
+      eventBus.emit(GameEvent.Toast, { text: 'Cargo lost overboard!' });
+    }
+    this.piles.refresh();
+  }
+
+  private onTilesLost(ev: { worldX: number; worldY: number; cellKeys: string[]; reason: string }): void {
+    this.woodParticles(ev.worldX, ev.worldY, 12);
+    this.splash(ev.worldX, ev.worldY);
+    this.sfx('tile-destroyed');
+    this.cameras.main.shake(150, 0.008);
+    // Stacks stored on lost tiles tumble into the river.
+    const lostSlots = this.piles.slotsOnCells(ev.cellKeys);
+    for (const slot of lostSlots) {
+      const stack = this.inventory.removeFromSlot(slot, 999);
+      if (stack) this.pickups.spawnDropped(stack.itemId, ev.worldX, ev.worldY, stack.qty);
+    }
+    this.onRaftChanged();
+  }
+
+  private onInventoryChanged(): void {
+    eventBus.emit(GameEvent.InventoryChanged, {
+      ...this.inventory.snapshot(),
+      oarSelected: this.combat.oarSelected
+    });
+    this.piles.refresh();
+  }
+
+  // ------------------------------------------------------------ prompts
+
+  private updatePrompt(): void {
+    let text = '';
+    if (this.trader.playerInRange(this.player.x, this.player.y) && !this.trader.open) {
+      text = `E — trade with ${this.trader.name}`;
+    } else if (this.buildMode) {
+      text = 'Build mode: click a cell beside the raft (B to exit)';
+    } else {
+      const stack = this.inventory.selectedStack();
+      if (!this.combat.oarSelected && stack && ItemRegistry.get(stack.itemId).food) {
+        text = 'E — eat    left-click — throw';
+      }
+    }
+    if (text !== this.prompt) {
+      this.prompt = text;
+      eventBus.emit(GameEvent.Prompt, { text });
+    }
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  private redirectPiranhasToBait(x: number, y: number): void {
+    this.enemies.each((e) => {
+      if (e instanceof Piranha) {
+        e.baitUntil = this.time.now + 4000;
+        e.baitX = x;
+        e.baitY = y;
+      }
+    });
+  }
+
+  private lastDeathCause = '';
+
+  sfx(name: string): void {
+    AudioManager.instance.play(name as Parameters<AudioManager['play']>[0]);
+  }
+
+  damageNumber(x: number, y: number, n: number, color: string): void {
+    const t = this.add
+      .text(x, y, `${n}`, {
+        fontFamily: 'monospace',
+        fontSize: '8px',
+        color,
+        stroke: '#241c12',
+        strokeThickness: 2
+      })
+      .setOrigin(0.5)
+      .setDepth(15);
+    this.tweens.add({
+      targets: t,
+      y: y - 12,
+      alpha: 0,
+      duration: 600,
+      onComplete: () => t.destroy()
+    });
+  }
+
+  pickupText(x: number, y: number, text: string): void {
+    const t = this.add
+      .text(x, y, text, {
+        fontFamily: 'monospace',
+        fontSize: '7px',
+        color: '#d8cdae',
+        stroke: '#241c12',
+        strokeThickness: 2
+      })
+      .setOrigin(0.5)
+      .setDepth(15);
+    this.tweens.add({ targets: t, y: y - 10, alpha: 0, duration: 800, onComplete: () => t.destroy() });
+  }
+
+  woodParticles(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.add.image(x, y, 'p-wood').setDepth(8);
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 14;
+      this.tweens.add({
+        targets: p,
+        x: x + Math.cos(ang) * dist,
+        y: y + Math.sin(ang) * dist,
+        alpha: 0,
+        angle: Math.random() * 180,
+        duration: 350 + Math.random() * 250,
+        onComplete: () => p.destroy()
+      });
+    }
+  }
+
+  splash(x: number, y: number): void {
+    for (let i = 0; i < 6; i++) {
+      const p = this.add.image(x, y, 'p-splash').setDepth(8);
+      const ang = Math.PI + Math.random() * Math.PI; // upward fan
+      this.tweens.add({
+        targets: p,
+        x: x + Math.cos(ang) * (4 + Math.random() * 8),
+        y: y + Math.sin(ang) * (4 + Math.random() * 8) + 6,
+        alpha: 0,
+        duration: 300 + Math.random() * 200,
+        onComplete: () => p.destroy()
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ debug
+
+  private toggleDebug(): void {
+    this.debugVisible = !this.debugVisible;
+    this.debugText.setVisible(this.debugVisible);
+    this.debugGfx.setVisible(this.debugVisible);
+  }
+
+  private updateDebug(): void {
+    const cam = this.cameras.main;
+    this.debugText.setText(
+      [
+        `FPS ${Math.round(this.game.loop.actualFps)}`,
+        `seed ${this.registry.get('seed')}`,
+        `player ${this.player.state} (${Math.round(this.player.x)},${Math.round(this.player.y)})`,
+        `raft v(${this.raft.vx.toFixed(1)},${this.raft.vy.toFixed(1)}) tiles ${this.raft.grid.count}`,
+        `phase ${this.dayNight.phase} d${this.dayNight.day} rem ${this.dayNight.remaining.toFixed(0)}s`,
+        `enemies ${this.enemies.aliveCount()} pickups ${this.pickups.list.length}`
+      ].join('\n')
+    );
+    const g = this.debugGfx;
+    g.clear();
+    // Bank lines
+    g.lineStyle(1, 0x00ffff, 0.8);
+    g.beginPath();
+    for (let x = 0; x <= GAME_WIDTH; x += 8) {
+      const wx = cam.scrollX + x;
+      const y = this.river.bankY(wx, 'top');
+      if (x === 0) g.moveTo(wx, y);
+      else g.lineTo(wx, y);
+    }
+    g.strokePath();
+    g.beginPath();
+    for (let x = 0; x <= GAME_WIDTH; x += 8) {
+      const wx = cam.scrollX + x;
+      const y = this.river.bankY(wx, 'bottom');
+      if (x === 0) g.moveTo(wx, y);
+      else g.lineTo(wx, y);
+    }
+    g.strokePath();
+    // Raft grid cells
+    g.lineStyle(1, 0xffff00, 0.7);
+    for (const t of this.raft.grid.all()) {
+      const p = this.raft.cellToWorld(t.x, t.y);
+      g.strokeRect(p.x, p.y, TILE, TILE);
+    }
+    // Player marker
+    g.lineStyle(1, 0xff00ff, 0.9);
+    g.strokeCircle(this.player.x, this.player.y, 6);
+    // Enemies
+    g.lineStyle(1, 0xff0000, 0.8);
+    this.enemies.each((e) => g.strokeCircle(e.x, e.y, e.kind === 'crocodile' ? 14 : 7));
+  }
+
+  // ------------------------------------------------------------ end
+
+  private endGame(cause: string): void {
+    if (this.gameEnded) return;
+    this.gameEnded = true;
+    this.sfx('game-over');
+    AudioManager.instance.stopRiver();
+    const stats: RunStats = {
+      enemiesKilled: this.enemies.killed,
+      tilesBuilt: this.raft.tilesBuiltTotal,
+      itemsCollected: this.itemsCollected,
+      day: this.dayNight.day,
+      cause
+    };
+    this.time.delayedCall(900, () => {
+      this.scene.stop('UI');
+      this.scene.start('GameOver', stats);
+    });
+  }
+}

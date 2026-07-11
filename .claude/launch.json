@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "river-of-youth",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "/Users/jonathanrollins/Desktop/AI/River of Youth/river-of-youth",
+      "port": 5175
+    }
+  ]
+}

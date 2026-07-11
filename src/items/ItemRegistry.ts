@@ -1,0 +1,225 @@
+/** Data-driven item definitions. Add new items here — no inventory code changes needed. */
+
+export interface WeaponStats {
+  /** 'melee' swings an arc; 'ranged' fires a projectile; 'thrown' consumes the item. */
+  kind: 'melee' | 'ranged' | 'thrown';
+  damage: number;
+  knockback: number;
+  /** Seconds between uses. */
+  cooldown: number;
+  /** Melee reach / projectile speed. */
+  range: number;
+  projectileSpeed?: number;
+  /** Item id consumed per shot (e.g. arrows for bow). */
+  ammo?: string;
+  /** Thrown/ranged projectile texture key. */
+  projectileTexture?: string;
+  /** Whether a thrown projectile can be picked back up (spear). */
+  recoverable?: boolean;
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  /** Texture key for both icon and world sprite (generated procedurally). */
+  icon: string;
+  worldSprite: string;
+  stackSize: number;
+  sellValue: number;
+  buyValue?: number;
+  usable: boolean;
+  throwable: boolean;
+  /** Health restored when eaten. */
+  food?: number;
+  weapon?: WeaponStats;
+  description: string;
+}
+
+const defs: ItemDef[] = [
+  {
+    id: 'wood',
+    name: 'Wood',
+    icon: 'item-wood',
+    worldSprite: 'item-wood',
+    stackSize: 20,
+    sellValue: 1,
+    buyValue: 2,
+    usable: false,
+    throwable: false,
+    description: 'Builds one raft tile.'
+  },
+  {
+    id: 'food',
+    name: 'Food',
+    icon: 'item-food',
+    worldSprite: 'item-food',
+    stackSize: 20,
+    sellValue: 1,
+    buyValue: 3,
+    usable: true,
+    throwable: true,
+    food: 2,
+    weapon: {
+      kind: 'thrown',
+      damage: 1,
+      knockback: 60,
+      cooldown: 0.45,
+      range: 140,
+      projectileSpeed: 150,
+      projectileTexture: 'item-food'
+    },
+    description: 'Eat with E, or throw it.'
+  },
+  {
+    id: 'coconut',
+    name: 'Coconut',
+    icon: 'item-coconut',
+    worldSprite: 'item-coconut',
+    stackSize: 20,
+    sellValue: 2,
+    usable: true,
+    throwable: true,
+    food: 1,
+    weapon: {
+      kind: 'thrown',
+      damage: 3,
+      knockback: 110,
+      cooldown: 0.6,
+      range: 150,
+      projectileSpeed: 165,
+      projectileTexture: 'item-coconut'
+    },
+    description: 'Heavy. Throws hard.'
+  },
+  {
+    id: 'cloth',
+    name: 'Cloth',
+    icon: 'item-cloth',
+    worldSprite: 'item-cloth',
+    stackSize: 20,
+    sellValue: 2,
+    buyValue: 4,
+    usable: false,
+    throwable: false,
+    description: 'Nine make a sail.'
+  },
+  {
+    id: 'spear',
+    name: 'Spear',
+    icon: 'item-spear',
+    worldSprite: 'item-spear',
+    stackSize: 20,
+    sellValue: 4,
+    buyValue: 8,
+    usable: true,
+    throwable: true,
+    weapon: {
+      kind: 'thrown',
+      damage: 4,
+      knockback: 90,
+      cooldown: 0.7,
+      range: 170,
+      projectileSpeed: 190,
+      projectileTexture: 'proj-spear',
+      recoverable: true
+    },
+    description: 'Thrust or throw. Retrievable.'
+  },
+  {
+    id: 'arrow',
+    name: 'Arrow',
+    icon: 'item-arrow',
+    worldSprite: 'item-arrow',
+    stackSize: 20,
+    sellValue: 1,
+    buyValue: 1,
+    usable: false,
+    throwable: false,
+    description: 'Ammo for bow and crossbow.'
+  },
+  {
+    id: 'bow',
+    name: 'Bow',
+    icon: 'item-bow',
+    worldSprite: 'item-bow',
+    stackSize: 1,
+    sellValue: 8,
+    buyValue: 16,
+    usable: true,
+    throwable: false,
+    weapon: {
+      kind: 'ranged',
+      damage: 2,
+      knockback: 40,
+      cooldown: 0.45,
+      range: 190,
+      projectileSpeed: 220,
+      ammo: 'arrow',
+      projectileTexture: 'proj-arrow'
+    },
+    description: 'Quick shots. Uses arrows.'
+  },
+  {
+    id: 'crossbow',
+    name: 'Crossbow',
+    icon: 'item-crossbow',
+    worldSprite: 'item-crossbow',
+    stackSize: 1,
+    sellValue: 14,
+    buyValue: 28,
+    usable: true,
+    throwable: false,
+    weapon: {
+      kind: 'ranged',
+      damage: 5,
+      knockback: 120,
+      cooldown: 1.15,
+      range: 210,
+      projectileSpeed: 260,
+      ammo: 'arrow',
+      projectileTexture: 'proj-bolt'
+    },
+    description: 'Slow, heavy hits. Uses arrows.'
+  },
+  {
+    id: 'sail',
+    name: 'Sail',
+    icon: 'item-sail',
+    worldSprite: 'item-sail',
+    stackSize: 1,
+    sellValue: 10,
+    usable: false,
+    throwable: false,
+    description: 'A future raft structure. Catch the wind, someday.'
+  }
+];
+
+const byId = new Map(defs.map((d) => [d.id, d]));
+
+export const ItemRegistry = {
+  all: (): readonly ItemDef[] => defs,
+  get(id: string): ItemDef {
+    const def = byId.get(id);
+    if (!def) throw new Error(`Unknown item id: ${id}`);
+    return def;
+  },
+  has: (id: string) => byId.has(id)
+};
+
+/** The permanent oar is not an inventory item; defined separately. */
+export const OAR_WEAPON: WeaponStats = {
+  kind: 'melee',
+  damage: 2,
+  knockback: 130,
+  cooldown: 0.5,
+  range: 22
+};
+
+/** Spear melee thrust stats (left-click close behavior handled by combat). */
+export const SPEAR_MELEE: WeaponStats = {
+  kind: 'melee',
+  damage: 3,
+  knockback: 70,
+  cooldown: 0.55,
+  range: 26
+};
