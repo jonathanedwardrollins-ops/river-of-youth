@@ -52,25 +52,33 @@ palette-matched to the reference sheets in `RoY Assets/`.
   slow down until you build a **mast** (crafted from 5 wood at a trader)
   and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
   trims your speed from a crawl to nearly double the current.
-- **Mid-river rocks gash the hull.** Steer around them — but **gold**
-  glints beside the dangerous ones, and traders pay 12 coins a nugget.
+- **Mid-river rocks are the river's teeth.** The current quickens as you
+  near one and drags the hull toward the stone — steer wide *early*.
+  Touching a rock shatters a tile outright. But **ore shimmers** beside
+  some rocks: an anonymous glint until your **lantern light** falls on it,
+  revealing copper (4c), silver (8c) or — from night 3 — rare gold (12c).
 - **Lumber is scarce on the water** (most goods wash up on the banks).
   Chop riverside trees — 10 whacks with the oar or 3 with a **hatchet**
-  (sold by traders; wears out after 30 hits) — or buy wood at 3 coins.
+  (wears out after 30 hits; they stack 5 to a slot) — or buy wood at 3c.
 - Days and nights last 60 s each. Rain sometimes sweeps through and
   quickens the current. Every river mile holds a small coin cache.
-- One trader appears each day, and each brother has a specialty —
-  Blaine is the only arms dealer (cannons, auto crossbows, cannonballs),
-  Zayne pays 1.5× on sales, Dwayne discounts provisions, Thayne cuts
-  hunting-gear prices. **Ship upgrades bolt straight onto the deck** when
-  bought or crafted. Cannons fire cannonballs (or coconuts, at reduced
-  punch); lanterns push back the night and repel mosquitoes.
-- Day wildlife: spear **fish** for food; beware **boars** guarding the
-  banks — they charge, but drop meat.
+- **Two merchant brothers switch off daily.** Thayne the *outfitter*
+  (odd days, armor stand by his stall) sells the sword, bow, arrow
+  bundles (5 for 3c, 10 for 5c) and upgradeable **armor** — hat (+1 max
+  health/level), shirt (damage padding), shoes (speed). Blaine the
+  *shipwright* (even days, cannon by his stall) sells masts, sails,
+  cannons, auto crossbows, lanterns, cannonball bundles and **hull
+  plating** (reinforces every plank at once). Both stock wood, food and
+  hatchets, and both buy anything. The world **pauses** while you trade.
+- Arrows **pierce** — one shot skewers everything on its line. Cannons
+  fire cannonballs (or coconuts, at reduced punch).
+- Day wildlife: spear **fish** for food; beware **boars** (they bend
+  their charge toward you and stay on task) and **snakes** coiled by the
+  trees you'd like to chop.
 - Nights start gentle and get progressively meaner — crocodiles join
-  from night 2, and from night 3 enemies come tougher in visible tiers
-  (red-eyed → purple → striped). A gator bite breaks a plain tile in one
-  chomp and hurls anyone on deck into the river.
+  from night 2, fighting in passes: charge, one tile-breaking bite, then
+  back off before the next run. From night 3 enemies come tougher in
+  visible tiers (red-eyed → purple → striped).
 - The ship caps at **16 tiles**. In build mode, click open water to
   extend, a damaged tile to **repair** (1 wood), or a healthy tile to
   **reinforce** with iron-strapped planks (2 wood — survives a gator

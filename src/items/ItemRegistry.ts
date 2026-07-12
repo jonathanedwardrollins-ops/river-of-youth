@@ -14,10 +14,12 @@ export interface WeaponStats {
   ammo?: string;
   /** Thrown/ranged projectile texture key. */
   projectileTexture?: string;
-  /** Whether a thrown projectile can be picked back up (spear). */
+  /** Whether a thrown projectile can be picked back up. */
   recoverable?: boolean;
   /** Damage dealt to trees per melee hit (0 = can't chop). */
   treeDamage?: number;
+  /** Projectiles pass through enemies, hurting everything on the line. */
+  piercing?: boolean;
 }
 
 export interface ItemDef {
@@ -108,26 +110,23 @@ const defs: ItemDef[] = [
     description: 'Nine make a sail.'
   },
   {
-    id: 'spear',
-    name: 'Spear',
-    icon: 'item-spear',
-    worldSprite: 'item-spear',
-    stackSize: 20,
-    sellValue: 4,
-    buyValue: 8,
+    id: 'sword',
+    name: 'Sword',
+    icon: 'item-sword',
+    worldSprite: 'item-sword',
+    stackSize: 1,
+    sellValue: 10,
     usable: true,
-    throwable: true,
+    throwable: false,
     weapon: {
-      kind: 'thrown',
+      kind: 'melee',
       damage: 4,
-      knockback: 90,
-      cooldown: 0.7,
-      range: 170,
-      projectileSpeed: 190,
-      projectileTexture: 'proj-spear',
-      recoverable: true
+      knockback: 100,
+      cooldown: 0.4,
+      range: 24,
+      treeDamage: 1
     },
-    description: 'Thrust or throw. Retrievable.'
+    description: 'Quick steel. The frontier answer to teeth.'
   },
   {
     id: 'arrow',
@@ -159,9 +158,10 @@ const defs: ItemDef[] = [
       range: 190,
       projectileSpeed: 220,
       ammo: 'arrow',
-      projectileTexture: 'proj-arrow'
+      projectileTexture: 'proj-arrow',
+      piercing: true
     },
-    description: 'Quick shots. Uses arrows.'
+    description: 'Quick shots. Arrows skewer everything in line.'
   },
   {
     id: 'crossbow',
@@ -181,16 +181,17 @@ const defs: ItemDef[] = [
       range: 210,
       projectileSpeed: 260,
       ammo: 'arrow',
-      projectileTexture: 'proj-bolt'
+      projectileTexture: 'proj-bolt',
+      piercing: true
     },
-    description: 'Slow, heavy hits. Uses arrows.'
+    description: 'Slow, heavy hits. Bolts punch clean through.'
   },
   {
     id: 'hatchet',
     name: 'Hatchet',
     icon: 'item-hatchet',
     worldSprite: 'item-hatchet',
-    stackSize: 1,
+    stackSize: 5,
     sellValue: 6,
     buyValue: 12,
     usable: true,
@@ -244,6 +245,28 @@ const defs: ItemDef[] = [
     description: 'Place on deck (B). Fires bolts at enemies by itself.'
   },
   {
+    id: 'copper',
+    name: 'Copper',
+    icon: 'item-copper',
+    worldSprite: 'item-copper',
+    stackSize: 20,
+    sellValue: 4,
+    usable: false,
+    throwable: false,
+    description: 'A dull river nugget. Worth a few coins.'
+  },
+  {
+    id: 'silver',
+    name: 'Silver',
+    icon: 'item-silver',
+    worldSprite: 'item-silver',
+    stackSize: 20,
+    sellValue: 8,
+    usable: false,
+    throwable: false,
+    description: 'A pale river nugget. Traders like these.'
+  },
+  {
     id: 'gold',
     name: 'Gold',
     icon: 'item-gold',
@@ -252,7 +275,7 @@ const defs: ItemDef[] = [
     sellValue: 12,
     usable: false,
     throwable: false,
-    description: 'A river nugget. Traders pay handsomely.'
+    description: 'A rare river nugget. Traders pay handsomely.'
   },
   {
     id: 'lantern',

@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { DEBUG_KEY, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
 import {
+  ArmorConfig,
   DayNightConfig,
   EnemyConfig,
   MilestoneConfig,
+  OreConfig,
   PlayerConfig,
   RaftConfig,
   RockConfig,
@@ -27,7 +29,8 @@ import { PickupManager, Pickup } from '../entities/PickupManager';
 import { EnemyDirector } from '../entities/enemies/EnemyDirector';
 import type { EnemyContext } from '../entities/enemies/EnemyBase';
 import { Piranha } from '../entities/enemies/Piranha';
-import { TraderSystem, Trade } from '../systems/TraderSystem';
+import { TraderSystem } from '../systems/TraderSystem';
+import { Trade, armorUpgradePrice } from '../systems/TradeLogic';
 import { RecipeRegistry, canCraft, craft } from '../items/RecipeRegistry';
 import { ItemRegistry } from '../items/ItemRegistry';
 import { AudioManager } from '../audio/AudioManager';
@@ -86,6 +89,17 @@ export class GameScene extends Phaser.Scene {
   private raining = false;
   private rainIn = -1;
   private rainLeft = 0;
+  /** Personal armor levels (hat/shirt/shoes, 0..3). */
+  armor = { hat: 0, shirt: 0, shoes: 0 };
+  /** Ore shimmers beside rocks, revealed by lantern light. */
+  private ores: Array<{
+    x: number;
+    y: number;
+    type: 'copper' | 'silver' | 'gold';
+    revealed: boolean;
+    sprite: Phaser.GameObjects.Sprite;
+    dead: boolean;
+  }> = [];
 
   // Debug
   debugVisible = false;
@@ -107,13 +121,15 @@ export class GameScene extends Phaser.Scene {
     const seed = this.registry.get('seed') as number;
     this.rng = new Rng(seed ^ 0xabcdef);
     this.river = new RiverChunkManager(this, seed);
-    // Gold nuggets glint beside the dangerous rocks.
-    this.river.onGoldSpot = (x, y) => this.pickups?.spawn('gold', x, y, 1, { anchored: true });
+    // Ore sometimes shimmers beside the dangerous rocks.
+    this.river.onRockSpawned = (x, y) => this.maybeSeedOre(x, y);
     this.dayNight = new DayNightSystem();
     this.atTurret = null;
     this.raining = false;
     this.rainIn = -1;
     this.rainEmitter = undefined;
+    this.armor = { hat: 0, shirt: 0, shoes: 0 };
+    this.ores = [];
     this.nextMileAt = this.startXWorld + MilestoneConfig.pxPerMile;
     this.scheduleRain();
 
@@ -256,7 +272,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('UI');
 
     // First day setup
-    this.trader.spawnForDay(this.cameras.main.scrollX);
+    this.trader.spawnForDay(this.dayNight.day, this.cameras.main.scrollX);
     this.seedInitialPickups();
     AudioManager.instance.startRiver();
     this.onRaftChanged();
@@ -358,7 +374,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         this.sfx('day');
         this.enemies.endNight();
-        this.trader.spawnForDay(this.cameras.main.scrollX);
+        this.trader.spawnForDay(day, this.cameras.main.scrollX);
         this.scheduleRain();
         eventBus.emit(GameEvent.DayStarted, { day });
         eventBus.emit(GameEvent.Toast, { text: `Day ${day} — the river carries you on.` });
@@ -407,7 +423,7 @@ export class GameScene extends Phaser.Scene {
     const wasState = this.player.state;
     this.player.update(dt, { moveX, moveY, aimX: aim.x, aimY: aim.y }, raftDx, raftDy, pinPos);
     this.updateAutoDefenses(dt);
-    this.updateRocks();
+    this.updateRocks(dt);
     this.updateMilestones();
     if (wasState !== 'swim' && this.player.state === 'swim') {
       this.splash(this.player.x, this.player.y);
@@ -425,6 +441,7 @@ export class GameScene extends Phaser.Scene {
     this.pickups.update(dt, this.cameras.main.scrollX, currentMult);
     this.enemies.update(dt, this.cameras.main.scrollX, this.dayNight.phase === 'day');
     this.trader.update(this.player.x, this.player.y);
+    this.updateOres();
     this.renderNight();
 
     this.updateCamera(dt);
@@ -693,44 +710,98 @@ export class GameScene extends Phaser.Scene {
     this.worldTimeScale = 1;
   }
 
+  /** Coins to raise an armor piece from its current level (UI + purchase). */
+  armorPrice(slot: 'hat' | 'shirt' | 'shoes'): number {
+    return armorUpgradePrice(this.armor[slot]);
+  }
+
+  private buyArmor(slot: 'hat' | 'shirt' | 'shoes'): void {
+    if (this.armor[slot] >= ArmorConfig.maxLevel) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: `Your ${slot === 'shirt' ? 'shirt' : slot} is already the finest made` });
+      return;
+    }
+    const price = this.armorPrice(slot);
+    if (this.coins < price) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
+      return;
+    }
+    this.coins -= price;
+    this.armor[slot] += 1;
+    this.player.applyArmor(this.armor.hat, this.armor.shirt, this.armor.shoes);
+    this.sfx('coin');
+    const perk =
+      slot === 'hat' ? '+1 max health' : slot === 'shirt' ? 'sturdier against bites' : 'quicker on your feet';
+    eventBus.emit(GameEvent.Toast, { text: `${slot[0].toUpperCase()}${slot.slice(1)} Lv${this.armor[slot]} — ${perk}` });
+  }
+
+  private buyHullPlating(price: number): void {
+    const plain = this.raft.grid.all().filter((t) => t.level === 0);
+    if (plain.length === 0) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'Every plank is already reinforced' });
+      return;
+    }
+    if (this.coins < price) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
+      return;
+    }
+    this.coins -= price;
+    for (const t of plain) this.raft.grid.upgradeTile(t.x, t.y, RaftConfig.strongTileHealth);
+    this.raft.rebuildSprites();
+    this.raft.onChanged?.();
+    this.sfx('place');
+    eventBus.emit(GameEvent.Toast, { text: `Hull plated — ${plain.length} planks reinforced!` });
+  }
+
   private handleTrade(payload: {
     kind: 'buy' | 'sell' | 'craft';
+    stockKey?: string;
     itemId?: string;
-    price?: number;
     recipeId?: string;
   }): void {
-    if (payload.kind === 'buy' && payload.itemId !== undefined && payload.price !== undefined) {
-      const def = ItemRegistry.get(payload.itemId);
-      // Ship upgrades never enter the inventory: they bolt straight onto the deck.
-      if (def.structureId) {
-        if (this.coins < payload.price) {
-          this.sfx('invalid');
-          eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
-          return;
+    if (payload.kind === 'buy' && payload.stockKey) {
+      const entry = this.trader.stock.find((s) => s.key === payload.stockKey);
+      if (!entry) return;
+      if (entry.special === 'hull-plating') {
+        this.buyHullPlating(entry.price);
+      } else if (entry.special === 'armor-hat' || entry.special === 'armor-shirt' || entry.special === 'armor-shoes') {
+        this.buyArmor(entry.special.slice(6) as 'hat' | 'shirt' | 'shoes');
+      } else if (entry.itemId) {
+        const def = ItemRegistry.get(entry.itemId);
+        // Ship upgrades never enter the inventory: they bolt straight onto the deck.
+        if (def.structureId) {
+          if (this.coins < entry.price) {
+            this.sfx('invalid');
+            eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
+            return;
+          }
+          const cell = this.raft.autoPlaceStructure(def.structureId);
+          if (!cell) {
+            this.sfx('invalid');
+            eventBus.emit(GameEvent.Toast, {
+              text: def.structureId === 'sailRig' ? 'You need a mast first' : 'No open deck space'
+            });
+            return;
+          }
+          this.coins -= entry.price;
+          this.sfx('place');
+          eventBus.emit(GameEvent.Toast, { text: `${def.name} fitted to the ship!` });
+        } else {
+          const result = Trade.buy(this.inventory, this.coins, entry.itemId, entry.price, entry.qty ?? 1);
+          if (result === null) {
+            this.sfx('invalid');
+            eventBus.emit(GameEvent.Toast, { text: this.coins < entry.price ? 'Not enough coins' : 'No room' });
+            return;
+          }
+          this.coins = result;
+          this.sfx('coin');
         }
-        const cell = this.raft.autoPlaceStructure(def.structureId);
-        if (!cell) {
-          this.sfx('invalid');
-          eventBus.emit(GameEvent.Toast, {
-            text: def.structureId === 'sailRig' ? 'You need a mast first' : 'No open deck space'
-          });
-          return;
-        }
-        this.coins -= payload.price;
-        this.sfx('place');
-        eventBus.emit(GameEvent.Toast, { text: `${def.name} fitted to the ship!` });
-      } else {
-        const result = Trade.buy(this.inventory, this.coins, payload.itemId, payload.price);
-        if (result === null) {
-          this.sfx('invalid');
-          eventBus.emit(GameEvent.Toast, { text: this.coins < payload.price ? 'Not enough coins' : 'No room' });
-          return;
-        }
-        this.coins = result;
-        this.sfx('coin');
       }
     } else if (payload.kind === 'sell' && payload.itemId !== undefined) {
-      const result = Trade.sell(this.inventory, this.coins, payload.itemId, this.trader.personality.sellMult);
+      const result = Trade.sell(this.inventory, this.coins, payload.itemId);
       if (result === null) {
         this.sfx('invalid');
         return;
@@ -970,27 +1041,123 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Hull vs mid-river rocks: grind, splinter, shove. */
-  private updateRocks(): void {
+  /**
+   * Hull vs mid-river rocks. The water around each rock is treacherous:
+   * the current quickens on approach and drags the ship toward the stone —
+   * the skillful line is to steer wide early. Touching one shatters a tile.
+   */
+  private updateRocks(dt: number): void {
     const now = this.time.now;
+    const b = this.raft.grid.count > 0 ? this.raft.grid.bounds() : null;
     const cx = this.raftCenterX();
-    const cy = this.raft.y + TILE;
-    for (const rock of this.river.rocksNear(cx, cy, 120)) {
+    const cy = b ? this.raft.y + ((b.minY + b.maxY + 1) / 2) * TILE : this.raft.y + TILE;
+    for (const rock of this.river.rocksNear(cx, cy, 160)) {
+      const d = Phaser.Math.Distance.Between(cx, cy, rock.x, rock.y);
+      // Suction: a slow "black hole" pull toward the stone.
+      if (d < RockConfig.suctionRadius && d > 1) {
+        const pull = RockConfig.suctionStrength * (1 - d / RockConfig.suctionRadius);
+        const ang = Math.atan2(rock.y - cy, rock.x - cx);
+        this.raft.vx += Math.cos(ang) * pull * dt;
+        this.raft.vy += Math.sin(ang) * pull * dt;
+      }
+      // Approach boost: the current speeds up just upstream of the rock.
+      if (rock.x > cx && rock.x - cx < RockConfig.approachRange && Math.abs(rock.y - cy) < 30) {
+        this.raft.vx += RockConfig.approachBoost * dt;
+      }
+      // A swimmer feels the pull too, gently.
+      if (this.player.state === 'swim') {
+        const pdist = Phaser.Math.Distance.Between(this.player.x, this.player.y, rock.x, rock.y);
+        if (pdist < RockConfig.suctionRadius && pdist > 1) {
+          const pang = Math.atan2(rock.y - this.player.y, rock.x - this.player.x);
+          const ppull = RockConfig.suctionStrength * 0.5 * (1 - pdist / RockConfig.suctionRadius);
+          this.player.sprite.x += Math.cos(pang) * ppull * dt;
+          this.player.sprite.y += Math.sin(pang) * ppull * dt;
+        }
+      }
+      // Contact: the stone wins. One tile, gone.
       if (now < rock.cooldownUntil) continue;
       const { gx, gy } = this.raft.worldToCell(rock.x, rock.y);
       if (!this.raft.grid.has(gx, gy)) continue;
       rock.cooldownUntil = now + RockConfig.hitCooldown * 1000;
       this.raft.damageCell(gx, gy, RockConfig.tileDamage);
-      this.damageNumber(rock.x, rock.y - 8, RockConfig.tileDamage, '#e8bf5e');
-      this.woodParticles(rock.x, rock.y - 4, 5);
+      this.woodParticles(rock.x, rock.y - 4, 8);
       this.splash(rock.x, rock.y);
-      this.sfx('wood-crack');
-      this.cameras.main.shake(120, 0.006);
+      this.sfx('tile-destroyed');
+      this.cameras.main.shake(140, 0.008);
       // Shove the hull away and scrub some speed.
-      const centerY = this.raft.y + ((this.raft.grid.bounds().minY + this.raft.grid.bounds().maxY + 1) / 2) * TILE;
-      this.raft.vy += Math.sign(centerY - rock.y || 1) * RockConfig.repulse;
-      this.raft.vx *= 0.5;
+      this.raft.vy += Math.sign(cy - rock.y || 1) * RockConfig.repulse;
+      this.raft.vx *= 0.4;
     }
+  }
+
+  // ------------------------------------------------------------ ore shimmers
+
+  /** Rolls for an ore deposit beside a freshly spawned rock. */
+  private maybeSeedOre(rockX: number, rockY: number): void {
+    if (!this.rng.chance(OreConfig.chancePerRock)) return;
+    const weights = this.dayNight.day >= OreConfig.goldFromDay ? OreConfig.weightsLate : OreConfig.weightsEarly;
+    let roll = this.rng.next();
+    let type: 'copper' | 'silver' | 'gold' = 'copper';
+    for (const t of ['copper', 'silver', 'gold'] as const) {
+      roll -= weights[t];
+      if (roll <= 0) {
+        type = t;
+        break;
+      }
+    }
+    const x = rockX + this.rng.range(-16, 16);
+    const y = rockY + this.rng.pick([-1, 1]) * this.rng.range(10, 16);
+    const sprite = this.add.sprite(x, y, 'shimmer').setDepth(4.4).setAlpha(0.9);
+    sprite.play('shimmer-sparkle');
+    this.ores.push({ x, y, type, revealed: false, sprite, dead: false });
+  }
+
+  /**
+   * Shimmers stay anonymous glints until lantern light falls on them —
+   * then they resolve into copper, silver or gold and can be picked up.
+   */
+  private updateOres(): void {
+    const scrollX = this.cameras.main.scrollX;
+    const lanterns: Array<{ x: number; y: number }> = [];
+    for (const inst of this.raft.structures.all()) {
+      if (inst.def.ability !== 'light') continue;
+      const [gx, gy] = inst.cellKey.split(',').map(Number);
+      lanterns.push(this.raft.cellCenter(gx, gy));
+    }
+    for (const ore of this.ores) {
+      if (ore.dead) continue;
+      if (ore.x < scrollX - 80) {
+        ore.dead = true;
+        ore.sprite.destroy();
+        continue;
+      }
+      if (!ore.revealed) {
+        const lit = lanterns.some(
+          (l) => Phaser.Math.Distance.Between(l.x, l.y, ore.x, ore.y) < OreConfig.revealRadius
+        );
+        if (lit) {
+          ore.revealed = true;
+          ore.sprite.stop();
+          ore.sprite.setTexture(`item-${ore.type}`).setAlpha(1);
+          this.pickupText(ore.x, ore.y - 10, `${ore.type}!`);
+          this.sfx('pickup');
+        }
+        continue;
+      }
+      // Revealed: collectable by touch.
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, ore.x, ore.y) < 10) {
+        if (this.inventory.add(ore.type, 1) > 0) {
+          ore.dead = true;
+          ore.sprite.destroy();
+          this.itemsCollected += 1;
+          this.sfx('coin');
+          this.pickupText(this.player.x, this.player.y - 12, `+1 ${ore.type}`);
+        } else {
+          eventBus.emit(GameEvent.Toast, { text: 'Inventory full' });
+        }
+      }
+    }
+    this.ores = this.ores.filter((o) => !o.dead);
   }
 
   /** River miles travelled so far (world distance from the start). */

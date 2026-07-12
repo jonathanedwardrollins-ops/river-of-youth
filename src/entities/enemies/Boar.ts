@@ -52,20 +52,29 @@ export class Boar extends EnemyBase {
         break;
       }
       case 'attack': {
-        // Committed charge: barrels along its line, overshoots, turns.
+        // Committed charge — but it bends toward the prey as it runs.
+        // Sidestepping still works; standing on the line does not.
+        if (playerAshore) {
+          const want = Math.atan2(player.y - this.y, player.x - this.x);
+          const cur = Math.atan2(this.chargeDirY, this.chargeDirX);
+          const turned = Phaser.Math.Angle.RotateTo(cur, want, CFG.chargeTurnRate * dt);
+          this.chargeDirX = Math.cos(turned);
+          this.chargeDirY = Math.sin(turned);
+        }
         this.moveOnLand(this.chargeDirX, this.chargeDirY, CFG.chargeSpeed, dt);
         if (pd < 10 && !player.dead && player.state === 'land') {
           player.takeDamage(CFG.damage, this.x, this.y, 'gored by a boar');
           this.chargeTimer = CFG.chargeCooldown;
           this.setState('recover');
-        } else if (this.stateTime > 1.1) {
+        } else if (this.stateTime > 1.2) {
           this.chargeTimer = CFG.chargeCooldown;
           this.setState('recover');
         }
         break;
       }
       case 'recover':
-        if (this.stateTime > 0.7) this.setState('approach');
+        // Quick snort and wheel-around — it stays on task.
+        if (this.stateTime > 0.35) this.setState('approach');
         break;
       case 'target':
       case 'retreat':

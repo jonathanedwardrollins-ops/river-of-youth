@@ -48,8 +48,8 @@ export class UIScene extends Phaser.Scene {
 
     this.game_ = this.scene.get('Game') as GameScene;
 
-    // Hearts (top-left)
-    for (let i = 0; i < 10; i++) {
+    // Hearts (top-left) — room for armor-boosted max health.
+    for (let i = 0; i < 13; i++) {
       this.hearts.push(this.add.image(8 + i * 9, 8, 'ui-heart').setOrigin(0, 0));
     }
     this.raftText = this.add.text(8, 18, '', { ...FONT, fontSize: '8px', color: PAPER, stroke: INK, strokeThickness: 2 });
@@ -298,27 +298,46 @@ export class UIScene extends Phaser.Scene {
     const inv = this.game_.inventory;
     const coins = this.game_.coins;
 
-    // BUY column
-    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 32, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
+    // BUY column (today's catalog; armor rows show the next level's price)
+    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 40, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
     this.game_.trader.stock.forEach((s, i) => {
-      const def = ItemRegistry.get(s.itemId);
-      const y = -H / 2 + 46 + i * ROW;
-      panel.add(this.add.image(-W / 2 + 18, y, def.icon).setScale(0.9));
+      const y = -H / 2 + 52 + i * ROW;
+      let label = s.label;
+      let price = s.price;
+      let maxed = false;
+      if (s.special === 'armor-hat' || s.special === 'armor-shirt' || s.special === 'armor-shoes') {
+        const slot = s.special.slice(6) as 'hat' | 'shirt' | 'shoes';
+        const lvl = this.game_.armor[slot];
+        if (lvl >= 3) {
+          label = `${s.label} Lv${lvl} (max)`;
+          maxed = true;
+        } else {
+          label = `${s.label} Lv${lvl}→${lvl + 1}`;
+          price = this.game_.armorPrice(slot);
+        }
+      }
+      panel.add(this.add.image(-W / 2 + 18, y, s.icon).setScale(0.9));
       panel.add(
-        this.add.text(-W / 2 + 28, y - 4, `${def.name} — ${s.buyPrice}c`, { ...FONT, fontSize: '7px', color: PAPER })
+        this.add.text(-W / 2 + 28, y - 4, maxed ? label : `${label} — ${price}c`, {
+          ...FONT,
+          fontSize: '7px',
+          color: PAPER
+        })
       );
-      const canBuy = coins >= s.buyPrice;
+      const canBuy = !maxed && coins >= price;
       const btn = this.add
-        .text(-W / 2 + 128, y - 5, '[buy]', { ...FONT, fontSize: '8px', color: canBuy ? '#90ff70' : '#666' })
+        .text(-W / 2 + 138, y - 5, maxed ? '  —  ' : '[buy]', {
+          ...FONT,
+          fontSize: '8px',
+          color: canBuy ? '#90ff70' : '#666'
+        })
         .setInteractive({ useHandCursor: canBuy });
-      btn.on('pointerdown', () =>
-        eventBus.emit(GameEvent.TradeAction, { kind: 'buy', itemId: s.itemId, price: s.buyPrice })
-      );
+      btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'buy', stockKey: s.key }));
       panel.add(btn);
     });
 
     // SELL column
-    panel.add(this.add.text(30, -H / 2 + 32, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
+    panel.add(this.add.text(30, -H / 2 + 40, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
     const sellable = inv.slots
       .map((s, idx) => ({ s, idx }))
       .filter((e) => e.s)
@@ -326,7 +345,7 @@ export class UIScene extends Phaser.Scene {
     sellable.forEach((entry, i) => {
       const stack = entry.s!;
       const def = ItemRegistry.get(stack.itemId);
-      const y = -H / 2 + 46 + i * ROW;
+      const y = -H / 2 + 52 + i * ROW;
       panel.add(this.add.image(38, y, def.icon).setScale(0.9));
       panel.add(
         this.add.text(48, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
@@ -342,7 +361,7 @@ export class UIScene extends Phaser.Scene {
       panel.add(btn);
     });
     if (sellable.length === 0) {
-      panel.add(this.add.text(38, -H / 2 + 46, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
+      panel.add(this.add.text(38, -H / 2 + 52, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
     }
 
     // CRAFT rows (data-driven)

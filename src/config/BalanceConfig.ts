@@ -111,16 +111,40 @@ export const CurrentConfig = {
 };
 
 export const RockConfig = {
-  /** Damage to a hull tile that grinds against a rock. */
-  tileDamage: 3,
-  /** Seconds between hits from the same rock. */
+  /** A rock touch destroys the tile outright (reinforced or not). */
+  tileDamage: 999,
+  /** Seconds between hits from the same rock (prevents chain-shredding). */
   hitCooldown: 1.2,
   /** Vertical shove away from the rock (px/s). */
-  repulse: 34,
+  repulse: 40,
   /** Rocks per chunk: 0..max, weighted low. */
   maxPerChunk: 2,
   /** Collision radius around a rock's center (px). */
-  radius: 8
+  radius: 8,
+  /**
+   * Treacherous water around each rock: the current quickens on approach
+   * and drags the ship toward the stone. Skilled helmsmen steer wide early.
+   */
+  suctionRadius: 62,
+  /** Peak pull toward the rock center (px/s^2 at zero distance). */
+  suctionStrength: 34,
+  /** Extra downstream push when a rock lies just ahead (px/s^2). */
+  approachBoost: 16,
+  /** How far ahead the approach boost is felt (px). */
+  approachRange: 85
+};
+
+/** Ore shimmers beside rocks, revealed by lantern light. */
+export const OreConfig = {
+  /** Chance a rock has an ore deposit beside it. */
+  chancePerRock: 0.35,
+  /** Gold never appears before this day (night 3 onward). */
+  goldFromDay: 3,
+  /** Type weights [copper, silver, gold]; gold weight applies once unlocked. */
+  weightsEarly: { copper: 0.7, silver: 0.3, gold: 0 },
+  weightsLate: { copper: 0.5, silver: 0.3, gold: 0.2 },
+  /** How close a lantern must be to reveal a shimmer (px). */
+  revealRadius: 55
 };
 
 export const MilestoneConfig = {
@@ -164,7 +188,8 @@ export const EnemyConfig = {
   },
   crocodile: {
     health: 14,
-    speed: 30,
+    /** Charge speed toward the hull. */
+    speed: 44,
     lungeSpeed: 95,
     damage: 3,
     /** One bite breaks a base tile outright (reinforced planks survive one). */
@@ -172,7 +197,11 @@ export const EnemyConfig = {
     /** Damage to a deckhand thrown overboard when the boat is shaken. */
     shakeDamage: 1,
     biteCooldown: 2.2,
-    latchSeconds: 1.1,
+    /** Short telegraph before the bite lands. */
+    latchSeconds: 0.5,
+    /** After a bite the gator backs well off before charging again. */
+    retreatSeconds: 2.4,
+    retreatSpeed: 38,
     /** Knockback multiplier when the gator itself is struck (recoil). */
     hitRecoilMult: 2.2
   },
@@ -180,15 +209,29 @@ export const EnemyConfig = {
     health: 6,
     wanderSpeed: 18,
     chargeSpeed: 85,
+    /** Radians/second the boar can bend its charge toward the player. */
+    chargeTurnRate: 2.4,
     damage: 2,
     aggroRadius: 55,
-    chargeCooldown: 1.6,
+    /** Short breather — boars stay on task once they've marked you. */
+    chargeCooldown: 0.9,
     /** Food dropped when felled. */
     foodDrop: 2,
     /** Max alive at once. */
     maxAlive: 2,
     /** Seconds between spawn attempts during the day. */
     spawnInterval: 16
+  },
+  snake: {
+    health: 2,
+    damage: 1,
+    /** Strike trigger distance (guards its tree). */
+    aggroRadius: 26,
+    strikeSpeed: 120,
+    strikeSeconds: 0.35,
+    recoverSeconds: 1.1,
+    maxAlive: 3,
+    spawnInterval: 13
   },
   fish: {
     health: 1,
@@ -232,57 +275,53 @@ export function enemiesForNight(night: number): {
 }
 
 export const TraderConfig = {
-  names: ['Wayne', 'Dwayne', 'Blaine', 'Zayne', 'Thayne'],
-  /** World timescale while the trade window is open. */
-  shopTimescale: 0.05,
+  /** World timescale while the trade window is open (0 = full pause). */
+  shopTimescale: 0,
   interactRadius: 26
 };
-
-/** Ship armaments only one brother carries. */
-export const SHIP_ARMS = ['cannon', 'autocrossbow', 'cannonball'];
 
 export interface TraderPersonality {
   /** Specialty line shown in the shop. */
   specialty: string;
-  /** Carries cannons / auto crossbows / cannonballs. */
-  armsDealer: boolean;
-  /** Multiplier on everything the player sells to him. */
-  sellMult: number;
-  /** Per-item buy-price multipliers (default 1). */
-  discounts: Record<string, number>;
+  /** Which catalog this brother carries. */
+  type: 'shipwright' | 'outfitter';
+  /** Prop displayed beside the stand. */
+  prop: string;
 }
 
+/**
+ * The two merchant brothers alternate days: Thayne outfits the traveler,
+ * Blaine outfits the ship. Both buy anything and both stock the basics.
+ */
 export const TraderPersonalities: Record<string, TraderPersonality> = {
-  Wayne: {
-    specialty: 'Fair prices, no surprises.',
-    armsDealer: false,
-    sellMult: 1,
-    discounts: {}
-  },
-  Dwayne: {
-    specialty: 'Provisions cheap — wood & food a quarter off.',
-    armsDealer: false,
-    sellMult: 1,
-    discounts: { wood: 0.75, food: 0.75 }
+  Thayne: {
+    specialty: 'Outfitter — blades, bows and armor for the traveler.',
+    type: 'outfitter',
+    prop: 'armor-stand'
   },
   Blaine: {
-    specialty: 'The armorer. Only Blaine sells ship guns.',
-    armsDealer: true,
-    sellMult: 1,
-    discounts: { cannon: 0.9, autocrossbow: 0.9 }
-  },
-  Zayne: {
-    specialty: 'Pays half again more for whatever you sell.',
-    armsDealer: false,
-    sellMult: 1.5,
-    discounts: {}
-  },
-  Thayne: {
-    specialty: 'Hunting gear — hatchets, arrows and spears cut-rate.',
-    armsDealer: false,
-    sellMult: 1,
-    discounts: { hatchet: 0.7, arrow: 0.5, spear: 0.75 }
+    specialty: 'Shipwright — rigging, guns and hull plating.',
+    type: 'shipwright',
+    prop: 'structure-cannon'
   }
+};
+
+/** Which brother minds the stand on a given day (they switch off). */
+export function traderForDay(day: number): string {
+  return day % 2 === 1 ? 'Thayne' : 'Blaine';
+}
+
+/** Upgradeable personal armor sold by Thayne. */
+export const ArmorConfig = {
+  maxLevel: 3,
+  basePrice: 8,
+  pricePerLevel: 6,
+  /** Hat: +1 max health per level. */
+  hatHpPerLevel: 1,
+  /** Shirt: 10% damage reduction per level. */
+  shirtReductionPerLevel: 0.1,
+  /** Shoes: +8% move speed per level. */
+  shoesSpeedPerLevel: 0.08
 };
 
 export const WorldGenConfig = {
@@ -303,14 +342,11 @@ export const WorldGenConfig = {
    */
   pickupWeights: [
     { itemId: 'wood', weight: 0.1 },
-    { itemId: 'food', weight: 0.3 },
+    { itemId: 'food', weight: 0.32 },
     { itemId: 'cloth', weight: 0.32 },
     { itemId: 'coconut', weight: 0.14 },
-    { itemId: 'arrow', weight: 0.1 },
-    { itemId: 'spear', weight: 0.04 }
-  ],
-  /** Chance each mid-river rock hides a gold nugget beside it. */
-  goldPerRockChance: 0.5
+    { itemId: 'arrow', weight: 0.12 }
+  ]
 };
 
 export const HatchetConfig = {

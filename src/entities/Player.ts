@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CurrentConfig, PlayerConfig } from '../config/BalanceConfig';
+import { ArmorConfig, CurrentConfig, PlayerConfig } from '../config/BalanceConfig';
 import { GAME_HEIGHT } from '../config/GameConfig';
 import { eventBus, GameEvent } from '../core/EventBus';
 import type { RaftManager } from '../raft/RaftManager';
@@ -27,6 +27,9 @@ export class Player {
   invuln = 0;
   dead = false;
   facing: 'up' | 'down' | 'left' | 'right' = 'down';
+  /** Armor effects (set via applyArmor). */
+  private armorReduction = 0;
+  private armorSpeedMult = 1;
   /** Knockback velocity decays quickly. */
   private kx = 0;
   private ky = 0;
@@ -79,8 +82,8 @@ export class Player {
     }
 
     // Movement speed by state. Diagonals are normalized so they aren't faster.
-    let speed = PlayerConfig.walkSpeed;
-    if (this.state === 'swim') speed = PlayerConfig.swimSpeed;
+    let speed = PlayerConfig.walkSpeed * this.armorSpeedMult;
+    if (this.state === 'swim') speed = PlayerConfig.swimSpeed * this.armorSpeedMult;
     let mx = input.moveX;
     let my = input.moveY;
     const mlen = Math.hypot(mx, my);
@@ -152,8 +155,23 @@ export class Player {
     }
   }
 
+  /** Applies armor levels: hat = health, shirt = padding, shoes = speed. */
+  applyArmor(hat: number, shirt: number, shoes: number): void {
+    const newMax = PlayerConfig.maxHealth + hat * ArmorConfig.hatHpPerLevel;
+    const gained = newMax - this.maxHealth;
+    this.maxHealth = newMax;
+    if (gained > 0) this.health += gained;
+    this.armorReduction = shirt * ArmorConfig.shirtReductionPerLevel;
+    this.armorSpeedMult = 1 + shoes * ArmorConfig.shoesSpeedPerLevel;
+    eventBus.emit(GameEvent.PlayerHealthChanged, { health: this.health, max: this.maxHealth });
+  }
+
   takeDamage(amount: number, fromX: number, fromY: number, cause: string): void {
     if (this.dead || this.invuln > 0) return;
+    // A good shirt takes some of the bite out (never below 1).
+    if (this.armorReduction > 0) {
+      amount = Math.max(1, Math.round(amount * (1 - this.armorReduction)));
+    }
     this.health = Math.max(0, this.health - amount);
     this.invuln = PlayerConfig.invulnSeconds;
     const ang = Math.atan2(this.sprite.y - fromY, this.sprite.x - fromX);

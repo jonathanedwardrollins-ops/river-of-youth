@@ -47,8 +47,8 @@ export class RiverChunkManager {
   /** Mid-river rocks per chunk. */
   private rocks = new Map<number, RockEntity[]>();
 
-  /** Called when a chunk hides gold beside a rock (scene spawns the pickup). */
-  onGoldSpot?: (x: number, y: number) => void;
+  /** Called for every mid-river rock spawned (scene may seed ore beside it). */
+  onRockSpawned?: (x: number, y: number) => void;
 
   constructor(
     private scene: Phaser.Scene,
@@ -253,12 +253,7 @@ export class RiverChunkManager {
         const ry = rng.range(top, bot);
         const sprite = this.scene.add.image(rx, ry, 'rock-water').setDepth(3.5);
         chunkRocks.push({ sprite, x: rx, y: ry, cooldownUntil: 0 });
-        // Fortune favors the reckless: gold sometimes glints beside a rock.
-        if (rng.chance(WorldGenConfig.goldPerRockChance)) {
-          const gx = rx + rng.range(-16, 16);
-          const gy = ry + rng.pick([-1, 1]) * rng.range(10, 16);
-          this.onGoldSpot?.(gx, gy);
-        }
+        this.onRockSpawned?.(rx, ry);
       }
     }
     this.rocks.set(index, chunkRocks);

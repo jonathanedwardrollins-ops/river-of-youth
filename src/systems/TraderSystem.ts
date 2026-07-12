@@ -1,16 +1,12 @@
 import Phaser from 'phaser';
-import { TraderConfig, TraderPersonalities, TraderPersonality } from '../config/BalanceConfig';
+import { TraderConfig, TraderPersonalities, TraderPersonality, traderForDay } from '../config/BalanceConfig';
 import { GAME_WIDTH } from '../config/GameConfig';
-import { ItemRegistry } from '../items/ItemRegistry';
-import { buyPriceFor, stocksItem } from './TradeLogic';
+import { StockEntry, stockFor } from './TradeLogic';
 import { Rng } from '../core/Rng';
 import { eventBus, GameEvent } from '../core/EventBus';
 import type { RiverChunkManager } from '../world/RiverChunkManager';
 
-export interface TraderStock {
-  itemId: string;
-  buyPrice: number;
-}
+export type { StockEntry } from './TradeLogic';
 
 /**
  * One merchant brother appears on a reachable bank each day. Handles spawn
@@ -18,14 +14,15 @@ export interface TraderStock {
  * (The shop UI itself lives in UIScene.)
  */
 export class TraderSystem {
-  name = 'Wayne';
-  personality: TraderPersonality = TraderPersonalities.Wayne;
+  name = 'Thayne';
+  personality: TraderPersonality = TraderPersonalities.Thayne;
   stand?: Phaser.GameObjects.Image;
+  prop?: Phaser.GameObjects.Image;
   sign?: Phaser.GameObjects.Text;
   bubble?: Phaser.GameObjects.Text;
   open = false;
-  /** Items this brother sells, derived from ItemRegistry buyValue. */
-  stock: TraderStock[] = [];
+  /** Today's catalog. */
+  stock: StockEntry[] = [];
 
   constructor(
     private scene: Phaser.Scene,
@@ -44,14 +41,12 @@ export class TraderSystem {
     return this.rng.pick(lines);
   }
 
-  /** Spawns the daily stand ahead of the camera on a random bank. */
-  spawnForDay(scrollX: number): void {
+  /** Spawns the daily stand ahead of the camera. Brothers alternate days. */
+  spawnForDay(day: number, scrollX: number): void {
     this.despawn();
-    this.name = this.rng.pick(TraderConfig.names);
+    this.name = traderForDay(day);
     this.personality = TraderPersonalities[this.name];
-    this.stock = ItemRegistry.all()
-      .filter((d) => stocksItem(this.personality, d))
-      .map((d) => ({ itemId: d.id, buyPrice: buyPriceFor(this.personality, d) }));
+    this.stock = stockFor(this.personality);
 
     const x = scrollX + GAME_WIDTH + this.rng.range(300, 700);
     const side: 'top' | 'bottom' = this.rng.chance(0.5) ? 'top' : 'bottom';
@@ -60,6 +55,8 @@ export class TraderSystem {
     const y = side === 'top' ? Math.max(20, bankY - 26) : Math.min(250, bankY + 26);
 
     this.stand = this.scene.add.image(x, y, 'trader-stand').setDepth(5.7);
+    // His trademark ware sits beside the stand: armor for Thayne, a cannon for Blaine.
+    this.prop = this.scene.add.image(x + 30, y + 8, this.personality.prop).setDepth(5.7);
     this.sign = this.scene.add
       .text(x, y - 24, this.name, {
         fontFamily: 'monospace',
@@ -88,9 +85,11 @@ export class TraderSystem {
     // otherwise `open` sticks and swallows every E press afterward.
     if (this.open) this.closeShop();
     this.stand?.destroy();
+    this.prop?.destroy();
     this.sign?.destroy();
     this.bubble?.destroy();
-    this.stand = this.sign = this.bubble = undefined;
+    this.stand = this.prop = undefined;
+    this.sign = this.bubble = undefined;
   }
 
   /** Distance-based prompting. Returns true when the player is in range. */

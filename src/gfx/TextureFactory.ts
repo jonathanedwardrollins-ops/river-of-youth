@@ -286,6 +286,28 @@ const BOAR_B = [
   '................'
 ];
 
+// Coiled tree snake (guards the timber), strike frame extends the head.
+const SNAKE_A = [
+  '..........',
+  '..kkkk....',
+  '.kggGgk...',
+  '.kgkkggk..',
+  '.kggggggk.',
+  '..kkkkgek.',
+  '......kk..',
+  '..........'
+];
+const SNAKE_B = [
+  '..........',
+  '..kkkk....',
+  '.kggGgk...',
+  '.kgkkggk..',
+  '.kgggggggk',
+  '..kkkkkgek',
+  '..........',
+  '..........'
+];
+
 const FISH_A = [
   '..........',
   '...kkkkk..',
@@ -457,16 +479,16 @@ const ITEM_MAPS: Record<string, string[]> = {
     '..........',
     '..........'
   ],
-  'item-spear': [
-    '........ss',
-    '.......ssk',
-    '......mk..',
-    '.....mk...',
-    '....mk....',
-    '...mk.....',
-    '..mk......',
-    '.mk.......',
-    'mk........',
+  'item-sword': [
+    '.......ss.',
+    '......sss.',
+    '.....sss..',
+    '....sss...',
+    '...sss....',
+    '..sss.....',
+    '.Rss......',
+    'mR........',
+    'km........',
     '..........'
   ],
   'item-arrow': [
@@ -604,9 +626,48 @@ const ITEM_MAPS: Record<string, string[]> = {
 };
 
 const PROJ_MAPS: Record<string, string[]> = {
-  'proj-spear': ['............', 'mmmmmmmmmmss', '............'],
   'proj-arrow': ['..........', 'ffmmmmmmss', '..........'],
   'proj-bolt': ['........', 'SSmmmmss', '........']
+};
+
+// Personal armor icons (hat / shirt / shoes), leather browns.
+const ARMOR_MAPS: Record<string, string[]> = {
+  'armor-hat': [
+    '..........',
+    '...mmmm...',
+    '..mllllm..',
+    '..mllllm..',
+    '.mmmmmmmm.',
+    'mllllllllm',
+    '..........',
+    '..........',
+    '..........',
+    '..........'
+  ],
+  'armor-shirt': [
+    '..........',
+    '.mm....mm.',
+    'mllm..mllm',
+    'mlllmmlllm',
+    'ml.llll.lm',
+    '..llllll..',
+    '..llllll..',
+    '..llllll..',
+    '..mmmmmm..',
+    '..........'
+  ],
+  'armor-shoes': [
+    '..........',
+    '..........',
+    '..........',
+    '.mm...mm..',
+    '.mlm..mlm.',
+    '.mlm..mlm.',
+    '.mllm.mllm',
+    '.kkkk.kkkk',
+    '..........',
+    '..........'
+  ]
 };
 
 // ---------------------------------------------------------------- ui bits
@@ -696,6 +757,7 @@ export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   addMapSheet(scene, 'croc', [CROC_SWIM_A, CROC_SWIM_B, CROC_BITE], CREATURE_PAL);
   addMapSheet(scene, 'boar', [BOAR_A, BOAR_B], { ...CREATURE_PAL, h: C.hat, H: C.hatHi, t: C.toothWhite });
   addMapSheet(scene, 'fish', [FISH_A, FISH_B], CREATURE_PAL);
+  addMapSheet(scene, 'snake', [SNAKE_A, SNAKE_B], CREATURE_PAL);
 
   // Trader
   makeTraderStand(scene);
@@ -703,6 +765,70 @@ export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   // Items + projectiles
   for (const [key, map] of Object.entries(ITEM_MAPS)) addMapTexture(scene, key, map, ITEM_PAL);
   for (const [key, map] of Object.entries(PROJ_MAPS)) addMapTexture(scene, key, map, ITEM_PAL);
+  for (const [key, map] of Object.entries(ARMOR_MAPS)) addMapTexture(scene, key, map, ITEM_PAL);
+
+  // Copper and silver nuggets: the gold shape in different metals.
+  addMapTexture(scene, 'item-copper', ITEM_MAPS['item-gold'], {
+    ...ITEM_PAL,
+    o: '#a05a2c',
+    O: '#c87d4a'
+  });
+  addMapTexture(scene, 'item-silver', ITEM_MAPS['item-gold'], {
+    ...ITEM_PAL,
+    o: '#9aa0a4',
+    O: '#d2d8dc'
+  });
+
+  // Ore shimmer: a soft sparkle you can't identify until lantern light hits it.
+  addMapSheet(
+    scene,
+    'shimmer',
+    [
+      [
+        '....w....',
+        '....w....',
+        '.........',
+        'w...s...w',
+        '...sss...',
+        'w...s...w',
+        '.........',
+        '....w....',
+        '....w....'
+      ],
+      [
+        '.........',
+        '..w...w..',
+        '.........',
+        '....s....',
+        '...sss...',
+        '....s....',
+        '.........',
+        '..w...w..',
+        '.........'
+      ]
+    ],
+    { w: C.foam, s: C.fireHi }
+  );
+
+  // Armor display stand (Thayne's prop): a dressed mannequin.
+  {
+    const [c, ctx] = makeCanvas(14, 20);
+    ctx.fillStyle = C.woodDark;
+    ctx.fillRect(6, 4, 2, 12);
+    ctx.fillRect(3, 16, 8, 2);
+    ctx.fillStyle = C.hat;
+    ctx.fillRect(3, 0, 8, 2);
+    ctx.fillRect(5, 2, 4, 1);
+    ctx.fillStyle = C.woodLight;
+    ctx.fillRect(3, 5, 8, 6);
+    ctx.fillStyle = C.woodMid;
+    ctx.fillRect(3, 5, 2, 6);
+    ctx.fillRect(9, 5, 2, 6);
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(4, 12, 2, 3);
+    ctx.fillRect(8, 12, 2, 3);
+    scene.textures.addCanvas('armor-stand', c);
+  }
 
   // UI
   addMapTexture(scene, 'ui-heart', HEART, UI_PAL);

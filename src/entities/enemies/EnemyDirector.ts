@@ -4,6 +4,7 @@ import { Mosquito } from './Mosquito';
 import { Crocodile } from './Crocodile';
 import { Boar } from './Boar';
 import { Fish } from './Fish';
+import { Snake } from './Snake';
 import { EncounterConfig, EnemyConfig, enemiesForNight, tierForNight } from '../../config/BalanceConfig';
 import { Rng } from '../../core/Rng';
 import { GAME_WIDTH } from '../../config/GameConfig';
@@ -21,6 +22,7 @@ export class EnemyDirector {
   private currentNight = 1;
   private fishTimer = 3;
   private boarTimer = 6;
+  private snakeTimer = 9;
 
   constructor(
     private ctx: EnemyContext,
@@ -90,6 +92,17 @@ export class EnemyDirector {
       this.boarTimer = EnemyConfig.boar.spawnInterval;
       const bp = this.ctx.river.randomBankPoint(this.rng, scrollX + GAME_WIDTH + 40, scrollX + GAME_WIDTH + 200, 20);
       this.track(new Boar(this.ctx, bp.x, bp.y));
+    }
+    // Snakes coil up beside trees ahead, guarding the timber.
+    this.snakeTimer -= dt;
+    const snakesAlive = this.enemies.filter((e) => e.kind === 'snake' && !e.dead).length;
+    if (this.snakeTimer <= 0 && snakesAlive < EnemyConfig.snake.maxAlive) {
+      this.snakeTimer = EnemyConfig.snake.spawnInterval;
+      const trees = this.ctx.river.treesNear(scrollX + GAME_WIDTH + 140, 135, 160).filter((t) => t.alive);
+      if (trees.length > 0) {
+        const tree = this.rng.pick(trees);
+        this.track(new Snake(this.ctx, tree.x + this.rng.range(-14, 14), tree.y + this.rng.range(2, 8)));
+      }
     }
   }
 

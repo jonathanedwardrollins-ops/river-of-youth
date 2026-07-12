@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ItemRegistry, OAR_WEAPON, SPEAR_MELEE, WeaponStats } from '../items/ItemRegistry';
+import { ItemRegistry, OAR_WEAPON, WeaponStats } from '../items/ItemRegistry';
 import { HatchetConfig, PlayerConfig } from '../config/BalanceConfig';
 import type { Player } from '../entities/Player';
 import type { InventoryManager } from './InventoryManager';
@@ -74,18 +74,13 @@ export class CombatSystem {
       if (itemId === 'hatchet' && hitSomething) this.wearHatchet();
     } else if (stats.kind === 'thrown') {
       if (!itemId) return;
-      // Spear used point-blank thrusts instead of throwing.
-      if (itemId === 'spear' && this.nearestEnemyDist() < SPEAR_MELEE.range) {
-        this.melee(SPEAR_MELEE, angle, swimming);
-      } else {
-        const removed = this.inventory.remove(itemId, 1);
-        if (removed <= 0) return;
-        this.projectiles.fire(this.player.x, this.player.y, angle, stats, {
-          recoverAs: stats.recoverable ? itemId : undefined,
-          baitOnLand: itemId === 'food'
-        });
-        this.hooks.sfx('throw');
-      }
+      const removed = this.inventory.remove(itemId, 1);
+      if (removed <= 0) return;
+      this.projectiles.fire(this.player.x, this.player.y, angle, stats, {
+        recoverAs: stats.recoverable ? itemId : undefined,
+        baitOnLand: itemId === 'food'
+      });
+      this.hooks.sfx('throw');
     } else {
       // Ranged: consume ammo.
       if (stats.ammo) {
@@ -130,7 +125,10 @@ export class CombatSystem {
     return hit;
   }
 
-  /** Hatchets dull with use: each landed hit chips them; at zero they break. */
+  /**
+   * Hatchets dull with use: each landed hit chips the one in hand; when it
+   * breaks, the next hatchet in the stack (up to 5) comes out fresh.
+   */
   private wearHatchet(): void {
     const idx = this.inventory.slots.findIndex((s) => s && s.itemId === 'hatchet');
     if (idx < 0) return;
@@ -138,17 +136,14 @@ export class CombatSystem {
     stack.durability = (stack.durability ?? HatchetConfig.durability) - 1;
     if (stack.durability <= 0) {
       this.inventory.removeFromSlot(idx, 1);
-      this.hooks.toast('Your hatchet broke!');
+      const remaining = this.inventory.slots[idx];
+      if (remaining && remaining.itemId === 'hatchet') {
+        remaining.durability = HatchetConfig.durability;
+        this.hooks.toast('Hatchet broke — drawing a fresh one');
+      } else {
+        this.hooks.toast('Your last hatchet broke!');
+      }
       this.hooks.sfx('tile-destroyed');
     }
-  }
-
-  private nearestEnemyDist(): number {
-    let best = Infinity;
-    this.enemies.each((e) => {
-      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, e.x, e.y);
-      if (d < best) best = d;
-    });
-    return best;
   }
 }

@@ -9,10 +9,12 @@ interface Projectile {
   vy: number;
   traveled: number;
   stats: WeaponStats;
-  /** Item id restored when a recoverable projectile lands (spear). */
+  /** Item id restored when a recoverable projectile lands. */
   recoverAs?: string;
   /** Thrown food becomes bait where it lands. */
   baitOnLand?: boolean;
+  /** Enemies already skewered by a piercing shot (hit once each). */
+  pierced: Set<EnemyBase>;
   dead: boolean;
 }
 
@@ -51,6 +53,7 @@ export class ProjectileManager {
       stats,
       recoverAs: opts.recoverAs,
       baitOnLand: opts.baitOnLand,
+      pierced: new Set(),
       dead: false
     });
   }
@@ -66,15 +69,20 @@ export class ProjectileManager {
       // Hit test
       let hit: EnemyBase | null = null;
       this.enemies.each((e) => {
-        if (hit) return;
+        if (hit || p.pierced.has(e)) return;
         const r = e.kind === 'crocodile' ? 14 : e.kind === 'mosquito' ? 6 : 7;
         if (Phaser.Math.Distance.Between(p.sprite.x, p.sprite.y, e.x, e.y) < r) hit = e;
       });
       if (hit) {
         this.hooks.onHitEnemy(hit, p.stats.damage, p.sprite.x, p.sprite.y);
         (hit as EnemyBase).takeDamage(p.stats.damage, p.stats.knockback, p.sprite.x - dx, p.sprite.y - dy);
-        this.land(p, false);
-        continue;
+        if (p.stats.piercing) {
+          // Arrows and bolts run clean through and keep flying.
+          p.pierced.add(hit);
+        } else {
+          this.land(p, false);
+          continue;
+        }
       }
       if (p.traveled >= p.stats.range) this.land(p, true);
     }
