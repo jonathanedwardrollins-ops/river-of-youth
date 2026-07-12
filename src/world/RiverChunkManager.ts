@@ -1,7 +1,18 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
-import { WorldGenConfig } from '../config/BalanceConfig';
+import { TreeConfig, WorldGenConfig } from '../config/BalanceConfig';
 import { Rng } from '../core/Rng';
+
+/** A standing tree: a real world object that can be chopped for lumber. */
+export interface TreeEntity {
+  sprite: Phaser.GameObjects.Image;
+  /** Trunk base position (hit target). */
+  x: number;
+  y: number;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+}
 
 /**
  * Streams reusable procedural river chunks past the camera. The world is one
@@ -22,11 +33,51 @@ const CHUNK_W = WorldGenConfig.chunkTiles * TILE; // 480
 
 export class RiverChunkManager {
   private chunks = new Map<number, Phaser.GameObjects.RenderTexture>();
+  /** Standing trees per chunk (culled with their chunk). */
+  private trees = new Map<number, TreeEntity[]>();
 
   constructor(
     private scene: Phaser.Scene,
     public readonly seed: number
   ) {}
+
+  /** Living trees whose trunk is within radius of a point. */
+  treesNear(x: number, y: number, radius: number): TreeEntity[] {
+    const out: TreeEntity[] = [];
+    const c0 = Math.floor((x - radius) / CHUNK_W);
+    const c1 = Math.floor((x + radius) / CHUNK_W);
+    for (let i = c0; i <= c1; i++) {
+      for (const t of this.trees.get(i) ?? []) {
+        if (t.alive && Phaser.Math.Distance.Between(x, y, t.x, t.y) <= radius) out.push(t);
+      }
+    }
+    return out;
+  }
+
+  /** Applies chop damage. Returns true when the tree falls. */
+  damageTree(tree: TreeEntity, amount: number): boolean {
+    if (!tree.alive) return false;
+    tree.health -= amount;
+    tree.sprite.setTintFill(0xffffff);
+    this.scene.time.delayedCall(60, () => tree.alive && tree.sprite.clearTint());
+    this.scene.tweens.add({
+      targets: tree.sprite,
+      angle: { from: -3, to: 0 },
+      duration: 120
+    });
+    if (tree.health > 0) return false;
+    tree.alive = false;
+    this.scene.tweens.add({
+      targets: tree.sprite,
+      angle: 84,
+      alpha: 0.4,
+      y: tree.sprite.y + 3,
+      duration: 500,
+      ease: 'Cubic.In',
+      onComplete: () => tree.sprite.destroy()
+    });
+    return true;
+  }
 
   /** Bank depth (in tiles) at chunk boundary j. Deterministic per seed. */
   private boundaryDepth(j: number, side: 'top' | 'bottom'): number {
@@ -82,6 +133,8 @@ export class RiverChunkManager {
       if (i < first - 1 || i > last + 1) {
         rt.destroy();
         this.chunks.delete(i);
+        for (const t of this.trees.get(i) ?? []) t.sprite.destroy();
+        this.trees.delete(i);
       }
     }
   }
@@ -123,7 +176,8 @@ export class RiverChunkManager {
       stamp('foam-edge', tx * TILE, botY - 3);
     }
 
-    // Doodads on land.
+    // Doodads on land. Trees are real (choppable) sprites; the rest is baked.
+    const chunkTrees: TreeEntity[] = [];
     const doodads = rng.int(10, 16);
     for (let i = 0; i < doodads; i++) {
       const x = rng.range(4, CHUNK_W - 24);
@@ -131,16 +185,31 @@ export class RiverChunkManager {
       const wx = originX + x;
       const bankEdge = this.bankY(wx, side as 'top' | 'bottom');
       const key = rng.pick(['tree-0', 'tree-1', 'tree-2', 'tree-pine', 'bush-0', 'bush-1', 'rock-0', 'rock-1']);
+      let y: number;
       if (side === 'top') {
         const depth = bankEdge - TILE;
         if (depth < 24) continue;
-        stamp(key, x, rng.range(2, Math.max(3, depth - 30)));
+        y = rng.range(2, Math.max(3, depth - 30));
       } else {
         const room = GAME_HEIGHT - (bankEdge + TILE);
         if (room < 24) continue;
-        stamp(key, x, bankEdge + TILE + rng.range(0, Math.max(1, room - 30)));
+        y = bankEdge + TILE + rng.range(0, Math.max(1, room - 30));
+      }
+      if (key.startsWith('tree')) {
+        const sprite = this.scene.add.image(originX + x, y, key).setOrigin(0, 0).setDepth(2.5);
+        chunkTrees.push({
+          sprite,
+          x: originX + x + sprite.width / 2,
+          y: y + sprite.height - 4,
+          health: TreeConfig.health,
+          maxHealth: TreeConfig.health,
+          alive: true
+        });
+      } else {
+        stamp(key, x, y);
       }
     }
+    this.trees.set(index, chunkTrees);
     // Waterline reeds + lilypads + water rocks.
     for (let i = 0; i < rng.int(3, 6); i++) {
       const x = rng.range(4, CHUNK_W - 12);
@@ -160,6 +229,8 @@ export class RiverChunkManager {
   destroy(): void {
     for (const rt of this.chunks.values()) rt.destroy();
     this.chunks.clear();
+    for (const list of this.trees.values()) for (const t of list) t.sprite.destroy();
+    this.trees.clear();
   }
 }
 

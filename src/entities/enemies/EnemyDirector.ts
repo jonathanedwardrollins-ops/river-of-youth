@@ -2,7 +2,7 @@ import { EnemyBase, EnemyContext } from './EnemyBase';
 import { Piranha } from './Piranha';
 import { Mosquito } from './Mosquito';
 import { Crocodile } from './Crocodile';
-import { EncounterConfig } from '../../config/BalanceConfig';
+import { EncounterConfig, enemiesForNight } from '../../config/BalanceConfig';
 import { Rng } from '../../core/Rng';
 import { GAME_WIDTH } from '../../config/GameConfig';
 
@@ -26,12 +26,7 @@ export class EnemyDirector {
     this.active = true;
     this.nightElapsed = 0;
     this.spawnQueue = [];
-    const bonus = EncounterConfig.perNightBonus;
-    const base = EncounterConfig.night1;
-    const n = night - 1;
-    const piranhas = base.piranhas + Math.floor(bonus.piranhas * n);
-    const mosquitoes = base.mosquitoes + Math.floor(bonus.mosquitoes * n);
-    const crocs = base.crocodiles + Math.floor(bonus.crocodiles * n);
+    const { piranhas, mosquitoes, crocodiles: crocs } = enemiesForNight(night);
     // Piranhas arrive early in loose groups, mosquitoes trickle in,
     // the crocodile(s) show up later for the finale.
     for (let i = 0; i < piranhas; i++) {

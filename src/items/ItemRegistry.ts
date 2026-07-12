@@ -16,6 +16,8 @@ export interface WeaponStats {
   projectileTexture?: string;
   /** Whether a thrown projectile can be picked back up (spear). */
   recoverable?: boolean;
+  /** Damage dealt to trees per melee hit (0 = can't chop). */
+  treeDamage?: number;
 }
 
 export interface ItemDef {
@@ -32,6 +34,8 @@ export interface ItemDef {
   /** Health restored when eaten. */
   food?: number;
   weapon?: WeaponStats;
+  /** When set, build mode places this structure on an empty raft tile. */
+  structureId?: string;
   description: string;
 }
 
@@ -54,7 +58,7 @@ const defs: ItemDef[] = [
     icon: 'item-food',
     worldSprite: 'item-food',
     stackSize: 20,
-    sellValue: 1,
+    sellValue: 2,
     buyValue: 3,
     usable: true,
     throwable: true,
@@ -182,6 +186,76 @@ const defs: ItemDef[] = [
     description: 'Slow, heavy hits. Uses arrows.'
   },
   {
+    id: 'hatchet',
+    name: 'Hatchet',
+    icon: 'item-hatchet',
+    worldSprite: 'item-hatchet',
+    stackSize: 1,
+    sellValue: 6,
+    buyValue: 12,
+    usable: true,
+    throwable: false,
+    weapon: {
+      kind: 'melee',
+      damage: 3,
+      knockback: 60,
+      cooldown: 0.5,
+      range: 20,
+      treeDamage: 10
+    },
+    description: 'Fells a tree in 3 chops.'
+  },
+  {
+    id: 'cannonball',
+    name: 'Cannonball',
+    icon: 'item-cannonball',
+    worldSprite: 'item-cannonball',
+    stackSize: 20,
+    sellValue: 1,
+    buyValue: 3,
+    usable: false,
+    throwable: false,
+    description: 'Ammunition for a ship cannon. Trader stock only.'
+  },
+  {
+    id: 'cannon',
+    name: 'Cannon',
+    icon: 'item-cannon',
+    worldSprite: 'item-cannon',
+    stackSize: 1,
+    sellValue: 20,
+    buyValue: 40,
+    usable: false,
+    throwable: false,
+    structureId: 'cannon',
+    description: 'Place on deck (B). Auto-fires cannonballs at night threats.'
+  },
+  {
+    id: 'autocrossbow',
+    name: 'Auto Crossbow',
+    icon: 'item-crossbow',
+    worldSprite: 'item-crossbow',
+    stackSize: 1,
+    sellValue: 15,
+    buyValue: 30,
+    usable: false,
+    throwable: false,
+    structureId: 'mountedCrossbow',
+    description: 'Place on deck (B). Fires bolts at enemies by itself.'
+  },
+  {
+    id: 'mast',
+    name: 'Mast',
+    icon: 'item-mast',
+    worldSprite: 'item-mast',
+    stackSize: 1,
+    sellValue: 5,
+    usable: false,
+    throwable: false,
+    structureId: 'mast',
+    description: 'Place on deck (B). A sail needs one.'
+  },
+  {
     id: 'sail',
     name: 'Sail',
     icon: 'item-sail',
@@ -190,7 +264,8 @@ const defs: ItemDef[] = [
     sellValue: 10,
     usable: false,
     throwable: false,
-    description: 'A future raft structure. Catch the wind, someday.'
+    structureId: 'sailRig',
+    description: 'Rig onto a mast (B) to control the ship’s speed.'
   }
 ];
 
@@ -212,7 +287,8 @@ export const OAR_WEAPON: WeaponStats = {
   damage: 2,
   knockback: 130,
   cooldown: 0.5,
-  range: 22
+  range: 22,
+  treeDamage: 3
 };
 
 /** Spear melee thrust stats (left-click close behavior handled by combat). */
@@ -221,5 +297,6 @@ export const SPEAR_MELEE: WeaponStats = {
   damage: 3,
   knockback: 70,
   cooldown: 0.55,
-  range: 26
+  range: 26,
+  treeDamage: 1
 };

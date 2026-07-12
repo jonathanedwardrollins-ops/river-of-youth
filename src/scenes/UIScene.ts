@@ -256,8 +256,9 @@ export class UIScene extends Phaser.Scene {
   }
 
   private buildShopContents(panel: Phaser.GameObjects.Container, name: string): void {
-    const W = 300;
-    const H = 210;
+    const W = 330;
+    const H = 250;
+    const ROW = 13;
     const bg = this.add
       .rectangle(0, 0, W, H, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.97)
       .setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(C.outline).color);
@@ -277,17 +278,17 @@ export class UIScene extends Phaser.Scene {
     const coins = this.game_.coins;
 
     // BUY column
-    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 34, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
+    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 32, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
     this.game_.trader.stock.forEach((s, i) => {
       const def = ItemRegistry.get(s.itemId);
-      const y = -H / 2 + 48 + i * 15;
+      const y = -H / 2 + 46 + i * ROW;
       panel.add(this.add.image(-W / 2 + 18, y, def.icon).setScale(0.9));
       panel.add(
         this.add.text(-W / 2 + 28, y - 4, `${def.name} — ${s.buyPrice}c`, { ...FONT, fontSize: '7px', color: PAPER })
       );
       const canBuy = coins >= s.buyPrice;
       const btn = this.add
-        .text(-W / 2 + 118, y - 5, '[buy]', { ...FONT, fontSize: '8px', color: canBuy ? '#90ff70' : '#666' })
+        .text(-W / 2 + 128, y - 5, '[buy]', { ...FONT, fontSize: '8px', color: canBuy ? '#90ff70' : '#666' })
         .setInteractive({ useHandCursor: canBuy });
       btn.on('pointerdown', () =>
         eventBus.emit(GameEvent.TradeAction, { kind: 'buy', itemId: s.itemId, price: s.buyPrice })
@@ -296,54 +297,58 @@ export class UIScene extends Phaser.Scene {
     });
 
     // SELL column
-    panel.add(this.add.text(20, -H / 2 + 34, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
+    panel.add(this.add.text(30, -H / 2 + 32, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
     const sellable = inv.slots
       .map((s, idx) => ({ s, idx }))
       .filter((e) => e.s)
-      .slice(0, 8);
+      .slice(0, 9);
     sellable.forEach((entry, i) => {
       const stack = entry.s!;
       const def = ItemRegistry.get(stack.itemId);
-      const y = -H / 2 + 48 + i * 15;
-      panel.add(this.add.image(28, y, def.icon).setScale(0.9));
+      const y = -H / 2 + 46 + i * ROW;
+      panel.add(this.add.image(38, y, def.icon).setScale(0.9));
       panel.add(
-        this.add.text(38, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
+        this.add.text(48, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
           ...FONT,
           fontSize: '7px',
           color: PAPER
         })
       );
       const btn = this.add
-        .text(126, y - 5, '[sell]', { ...FONT, fontSize: '8px', color: '#e8bf5e' })
+        .text(136, y - 5, '[sell]', { ...FONT, fontSize: '8px', color: '#e8bf5e' })
         .setInteractive({ useHandCursor: true });
       btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'sell', itemId: stack.itemId }));
       panel.add(btn);
     });
     if (sellable.length === 0) {
-      panel.add(this.add.text(28, -H / 2 + 48, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
+      panel.add(this.add.text(38, -H / 2 + 46, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
     }
 
-    // CRAFT row
-    const recipe = RecipeRegistry.all()[0];
-    const have = inv.countOf('cloth');
-    const craftY = H / 2 - 36;
-    panel.add(this.add.text(-W / 2 + 12, craftY - 8, 'CRAFT', { ...FONT, fontSize: '8px', color: '#7fa3b0' }));
-    panel.add(
-      this.add.text(-W / 2 + 12, craftY + 2, `${recipe.blurb} (cloth: ${have}/9)`, {
-        ...FONT,
-        fontSize: '7px',
-        color: PAPER
-      })
-    );
-    const canCraftNow = have >= 9;
-    const craftBtn = this.add
-      .text(W / 2 - 50, craftY + 1, '[craft]', { ...FONT, fontSize: '8px', color: canCraftNow ? '#90ff70' : '#666' })
-      .setInteractive({ useHandCursor: canCraftNow });
-    craftBtn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'craft', recipeId: recipe.id }));
-    panel.add(craftBtn);
+    // CRAFT rows (data-driven)
+    panel.add(this.add.text(-W / 2 + 12, H / 2 - 58, 'CRAFT', { ...FONT, fontSize: '8px', color: '#7fa3b0' }));
+    RecipeRegistry.all().forEach((recipe, i) => {
+      const y = H / 2 - 46 + i * 12;
+      const haveAll = recipe.inputs.every((inp) => inv.countOf(inp.itemId) >= inp.qty) && coins >= recipe.coinCost;
+      const needs = recipe.inputs
+        .map((inp) => `${ItemRegistry.get(inp.itemId).name.toLowerCase()} ${inv.countOf(inp.itemId)}/${inp.qty}`)
+        .join(', ');
+      const fee = recipe.coinCost > 0 ? ` +${recipe.coinCost}c` : '';
+      panel.add(
+        this.add.text(-W / 2 + 12, y - 4, `${recipe.name} (${needs}${fee})`, {
+          ...FONT,
+          fontSize: '7px',
+          color: PAPER
+        })
+      );
+      const btn = this.add
+        .text(W / 2 - 52, y - 5, '[craft]', { ...FONT, fontSize: '8px', color: haveAll ? '#90ff70' : '#666' })
+        .setInteractive({ useHandCursor: haveAll });
+      btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'craft', recipeId: recipe.id }));
+      panel.add(btn);
+    });
 
     panel.add(
-      this.add.text(0, H / 2 - 16, `coins: ${coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' }).setOrigin(0.5)
+      this.add.text(0, H / 2 - 14, `coins: ${coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' }).setOrigin(0.5)
     );
     const close = this.add
       .text(W / 2 - 12, -H / 2 + 10, 'X', {

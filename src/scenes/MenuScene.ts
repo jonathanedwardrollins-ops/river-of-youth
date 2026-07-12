@@ -124,12 +124,12 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     const lines = [
-      'WASD ......... move / steer raft (oar out)',
+      'WASD ......... move (steers while at the wheel)',
+      'E ............ take/release wheel, trade, eat',
       'Mouse ........ aim',
-      'Left click ... use weapon / item',
-      'E ............ interact / eat food',
-      'B ............ build mode (place raft tiles)',
-      'Q or Tab ..... ready the oar',
+      'Left click ... use weapon / chop trees',
+      'B ............ build mode (tiles & structures)',
+      'Q or Tab ..... ready the oar (weapon)',
       '1-0 .......... select inventory slot',
       'Right click .. drop 1 (Shift: whole stack)',
       'Esc .......... pause',

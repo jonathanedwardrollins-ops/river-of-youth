@@ -13,8 +13,10 @@ export interface StructureDef {
   collides: boolean;
   /** Interaction hook id ('none' for decorative). */
   interaction: 'none' | 'storage' | 'steer' | 'fire';
-  /** Future: active ability id. */
-  ability?: string;
+  /** Automated ability run by the scene. */
+  ability?: 'bolt-shot' | 'cannon-shot' | 'wind-boost';
+  /** May only be placed on a cell already holding this structure (upgrades). */
+  placeOn?: string;
   implemented: boolean;
 }
 
@@ -28,53 +30,54 @@ export const StructureDefs: Record<string, StructureDef> = {
     interaction: 'none',
     implemented: true
   },
-  mast: {
-    id: 'mast',
-    name: 'Mast',
-    sprite: 'structure-crate',
-    maxHealth: 12,
-    collides: true,
-    interaction: 'none',
-    implemented: false
-  },
-  sail: {
-    id: 'sail',
-    name: 'Sail',
-    sprite: 'item-sail',
-    maxHealth: 8,
-    collides: false,
-    interaction: 'none',
-    ability: 'wind-boost',
-    implemented: false
-  },
   steeringWheel: {
     id: 'steeringWheel',
     name: 'Steering Wheel',
-    sprite: 'structure-crate',
+    sprite: 'structure-wheel',
     maxHealth: 10,
-    collides: true,
+    collides: false,
     interaction: 'steer',
-    implemented: false
+    implemented: true
+  },
+  mast: {
+    id: 'mast',
+    name: 'Mast',
+    sprite: 'structure-mast',
+    maxHealth: 12,
+    collides: true,
+    interaction: 'none',
+    implemented: true
+  },
+  sailRig: {
+    id: 'sailRig',
+    name: 'Mast & Sail',
+    sprite: 'structure-sailrig',
+    maxHealth: 12,
+    collides: true,
+    interaction: 'none',
+    ability: 'wind-boost',
+    placeOn: 'mast',
+    implemented: true
   },
   cannon: {
     id: 'cannon',
     name: 'Cannon',
-    sprite: 'structure-crate',
+    sprite: 'structure-cannon',
     maxHealth: 14,
     collides: true,
-    interaction: 'fire',
+    interaction: 'none',
     ability: 'cannon-shot',
-    implemented: false
+    implemented: true
   },
   mountedCrossbow: {
     id: 'mountedCrossbow',
-    name: 'Mounted Crossbow',
-    sprite: 'structure-crate',
+    name: 'Auto Crossbow',
+    sprite: 'structure-autocrossbow',
     maxHealth: 9,
     collides: true,
-    interaction: 'fire',
+    interaction: 'none',
     ability: 'bolt-shot',
-    implemented: false
+    implemented: true
   }
 };
 
@@ -82,6 +85,8 @@ export interface StructureInstance {
   def: StructureDef;
   cellKey: string;
   health: number;
+  /** Seconds until an automated ability may fire again. */
+  cooldown: number;
 }
 
 export class StructureManager {
@@ -91,9 +96,26 @@ export class StructureManager {
   place(defId: string, cellKey: string): StructureInstance {
     const def = StructureDefs[defId];
     if (!def) throw new Error(`Unknown structure: ${defId}`);
-    const inst: StructureInstance = { def, cellKey, health: def.maxHealth };
+    const inst: StructureInstance = { def, cellKey, health: def.maxHealth, cooldown: 0 };
     this.byCell.set(cellKey, inst);
     return inst;
+  }
+
+  /** Can defId go on this cell? (empty cell, or the upgrade base it needs) */
+  canPlace(defId: string, cellKey: string): boolean {
+    const def = StructureDefs[defId];
+    if (!def) return false;
+    const existing = this.byCell.get(cellKey);
+    if (def.placeOn) return existing?.def.id === def.placeOn;
+    return !existing;
+  }
+
+  /** First structure with the given def id, if any. */
+  findByDef(defId: string): StructureInstance | undefined {
+    for (const inst of this.byCell.values()) {
+      if (inst.def.id === defId) return inst;
+    }
+    return undefined;
   }
 
   at(cellKey: string): StructureInstance | undefined {

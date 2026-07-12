@@ -475,6 +475,54 @@ const ITEM_MAPS: Record<string, string[]> = {
     '.m........',
     '..........'
   ],
+  'item-hatchet': [
+    '..sss.....',
+    '.sssss....',
+    '.ssskm....',
+    '..skm.....',
+    '...mk.....',
+    '....mk....',
+    '.....mk...',
+    '......mk..',
+    '.......m..',
+    '..........'
+  ],
+  'item-cannonball': [
+    '..........',
+    '...kkk....',
+    '..kSSSk...',
+    '.kSSsSSk..',
+    '.kSSSSSk..',
+    '..kSSSk...',
+    '...kkk....',
+    '..........',
+    '..........',
+    '..........'
+  ],
+  'item-mast': [
+    '....mm....',
+    '.RRRmmRRR.',
+    '....mm....',
+    '....mm....',
+    '....mm....',
+    '....mm....',
+    '....mm....',
+    '....mm....',
+    '....mm....',
+    '..........'
+  ],
+  'item-cannon': [
+    '..........',
+    '..kkkkkk..',
+    '.kSSSSSSk.',
+    '.kSsSSSSkk',
+    '.kSSSSSSk.',
+    '..kkkkkk..',
+    '...m..m...',
+    '..mm..mm..',
+    '..........',
+    '..........'
+  ],
   'item-coin': [
     '..........',
     '...kkkk...',
@@ -597,8 +645,124 @@ export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   makeWaterTiles(scene, rng);
   makeLandTiles(scene, rng);
   makeRaftTiles(scene);
+  makeStructures(scene);
   makeDoodads(scene, rng);
   makeParticlesAndFx(scene);
+}
+
+// On-deck structures, drawn top-down.
+function makeStructures(scene: Phaser.Scene): void {
+  // Steering wheel: ring + spokes + hub.
+  {
+    const [c, ctx] = makeCanvas(14, 14);
+    ctx.strokeStyle = C.woodHi;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(7, 7, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = C.woodLight;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(7 - Math.cos(a) * 6.4, 7 - Math.sin(a) * 6.4);
+      ctx.lineTo(7 + Math.cos(a) * 6.4, 7 + Math.sin(a) * 6.4);
+      ctx.stroke();
+    }
+    ctx.fillStyle = C.woodDark;
+    ctx.fillRect(5.5, 5.5, 3, 3);
+    scene.textures.addCanvas('structure-wheel', c);
+  }
+  // Mast: thick pole seen from above with a rope collar.
+  {
+    const [c, ctx] = makeCanvas(12, 12);
+    ctx.fillStyle = C.outline;
+    ctx.beginPath();
+    ctx.arc(6, 6, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = C.woodMid;
+    ctx.beginPath();
+    ctx.arc(6, 6, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = C.woodHi;
+    ctx.fillRect(4, 4, 2, 2);
+    ctx.strokeStyle = C.rope;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(6, 6, 4.4, 0.4, 2.2);
+    ctx.stroke();
+    scene.textures.addCanvas('structure-mast', c);
+  }
+  // Mast + rigged sail: pole with a boom and cloth swept to one side.
+  {
+    const [c, ctx] = makeCanvas(18, 16);
+    ctx.strokeStyle = C.wood;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(6, 8);
+    ctx.lineTo(16, 4);
+    ctx.stroke();
+    ctx.fillStyle = C.cloth;
+    ctx.beginPath();
+    ctx.moveTo(6, 8);
+    ctx.lineTo(16, 4);
+    ctx.lineTo(15, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = C.clothShadow;
+    ctx.fillRect(10, 7, 3, 2);
+    ctx.fillStyle = C.outline;
+    ctx.beginPath();
+    ctx.arc(6, 8, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = C.woodMid;
+    ctx.beginPath();
+    ctx.arc(6, 8, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = C.woodHi;
+    ctx.fillRect(4, 6, 2, 2);
+    scene.textures.addCanvas('structure-sailrig', c);
+  }
+  // Cannon: barrel on a wooden carriage, pointing downstream.
+  {
+    const [c, ctx] = makeCanvas(15, 11);
+    ctx.fillStyle = C.wood;
+    ctx.fillRect(2, 2, 6, 7);
+    ctx.fillStyle = C.woodDark;
+    ctx.fillRect(2, 2, 6, 1);
+    ctx.fillRect(2, 8, 6, 1);
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(3, 4, 11, 3);
+    ctx.fillStyle = C.metalDark;
+    ctx.fillRect(4, 4, 10, 2);
+    ctx.fillStyle = C.metal;
+    ctx.fillRect(4, 4, 8, 1);
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(14, 4, 1, 3);
+    scene.textures.addCanvas('structure-cannon', c);
+  }
+  // Auto crossbow: bow arms on a swivel base.
+  {
+    const [c, ctx] = makeCanvas(14, 12);
+    ctx.fillStyle = C.woodDark;
+    ctx.fillRect(4, 4, 5, 5);
+    ctx.strokeStyle = C.woodMid;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(9, 6, 5, -Math.PI / 2.4, Math.PI / 2.4);
+    ctx.stroke();
+    ctx.strokeStyle = C.rope;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(10.5, 2);
+    ctx.lineTo(10.5, 10);
+    ctx.stroke();
+    ctx.fillStyle = C.metal;
+    ctx.fillRect(5, 5.5, 8, 1);
+    ctx.fillStyle = C.woodHi;
+    ctx.fillRect(5, 5, 2, 2);
+    scene.textures.addCanvas('structure-autocrossbow', c);
+  }
 }
 
 // Water: 4 animation frames, streaks drift left.

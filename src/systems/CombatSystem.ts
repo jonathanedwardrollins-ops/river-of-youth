@@ -11,6 +11,8 @@ export interface CombatHooks {
   sfx: (name: string) => void;
   onMeleeSwing: (x: number, y: number, angle: number) => void;
   onEnemyHit: (enemy: EnemyBase, dmg: number) => void;
+  /** Melee swings can also chop standing trees (scene decides how). */
+  onMeleeChop: (x: number, y: number, angle: number, stats: WeaponStats) => void;
   toast: (text: string) => void;
 }
 
@@ -105,6 +107,7 @@ export class CombatSystem {
     const py = this.player.y;
     this.hooks.onMeleeSwing(px, py, angle);
     this.hooks.sfx('swing');
+    if ((stats.treeDamage ?? 0) > 0) this.hooks.onMeleeChop(px, py, angle, stats);
     // Arc test: enemies within range and ±70° of the aim direction.
     this.enemies.each((e) => {
       const d = Phaser.Math.Distance.Between(px, py, e.x, e.y);

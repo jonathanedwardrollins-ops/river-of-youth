@@ -31,22 +31,38 @@ export const RaftConfig = {
   tileMaxHealth: 10,
   /** Wood required to place one raft tile. */
   woodPerTile: 1,
-  /** Downstream current force applied to the raft (px/s target). */
+  /**
+   * Downstream current speed (px/s). The hull is locked to this — the ship
+   * cannot speed up or slow down unless a mast + sail rig is constructed.
+   */
   currentSpeed: 22,
-  /** Oar steering acceleration (px/s^2). */
+  /** Vertical steering acceleration while at the wheel (px/s^2). */
   steerAccelY: 95,
-  steerAccelX: 55,
+  /** With a sail rig: A/D scale the target speed within this range. */
+  sailSpeedMultMin: 0.35,
+  sailSpeedMultMax: 1.9,
   /** Velocity drag per second (fraction retained ≈ e^-drag). */
   drag: 1.4,
   maxSpeedY: 55,
-  maxSpeedX: 45,
   /** Starting raft layout, offsets from core tile. */
   startTiles: [
     { x: 0, y: 0 },
     { x: 1, y: 0 },
     { x: 0, y: 1 },
     { x: 1, y: 1 }
-  ]
+  ],
+  /** Structures every new ship starts with. */
+  startStructures: [{ defId: 'steeringWheel', cell: '1,0' }],
+  /** Interaction radius for taking the wheel (px). */
+  wheelReach: 20
+};
+
+export const TreeConfig = {
+  health: 30,
+  /** Wood dropped per felled tree. */
+  woodDrop: 1,
+  /** Reach bonus when swinging at a tree trunk. */
+  hitRadius: 10
 };
 
 /**
@@ -110,14 +126,35 @@ export const EnemyConfig = {
   }
 };
 
-/** First-night demonstration encounter, then light scaling per night. */
+/**
+ * Nights start gentle and get progressively harder.
+ * count(night) = base + floor(bonus * (night - 1)), capped below.
+ */
 export const EncounterConfig = {
-  night1: { piranhas: 4, mosquitoes: 3, crocodiles: 1 },
-  perNightBonus: { piranhas: 1, mosquitoes: 1, crocodiles: 0.5 },
-  maxAlive: 12,
-  /** Seconds into night when the crocodile shows up. */
+  night1: { piranhas: 2, mosquitoes: 1, crocodiles: 0 },
+  perNightBonus: { piranhas: 1.5, mosquitoes: 1, crocodiles: 1 },
+  caps: { piranhas: 10, mosquitoes: 7, crocodiles: 3 },
+  maxAlive: 14,
+  /** Seconds into night when crocodiles start showing up. */
   crocodileDelay: 25
 };
+
+/** Enemy counts for a given night number (1-based). */
+export function enemiesForNight(night: number): {
+  piranhas: number;
+  mosquitoes: number;
+  crocodiles: number;
+} {
+  const n = Math.max(0, night - 1);
+  const b = EncounterConfig.night1;
+  const g = EncounterConfig.perNightBonus;
+  const c = EncounterConfig.caps;
+  return {
+    piranhas: Math.min(c.piranhas, b.piranhas + Math.floor(g.piranhas * n)),
+    mosquitoes: Math.min(c.mosquitoes, b.mosquitoes + Math.floor(g.mosquitoes * n)),
+    crocodiles: Math.min(c.crocodiles, b.crocodiles + Math.floor(g.crocodiles * n))
+  };
+}
 
 export const TraderConfig = {
   names: ['Wayne', 'Dwayne', 'Blaine', 'Zayne', 'Thayne'],
@@ -135,5 +172,17 @@ export const WorldGenConfig = {
   /** Navigable water channel minimum height in tiles. */
   minChannelTiles: 7,
   /** Average pickups spawned per daytime chunk. */
-  pickupsPerChunk: 3.2
+  pickupsPerChunk: 2.4,
+  /**
+   * Drifting pickup weights. Lumber is scarce on the water — chop trees or
+   * buy from the traders instead.
+   */
+  pickupWeights: [
+    { itemId: 'wood', weight: 0.12 },
+    { itemId: 'food', weight: 0.34 },
+    { itemId: 'cloth', weight: 0.22 },
+    { itemId: 'coconut', weight: 0.16 },
+    { itemId: 'arrow', weight: 0.11 },
+    { itemId: 'spear', weight: 0.05 }
+  ]
 };

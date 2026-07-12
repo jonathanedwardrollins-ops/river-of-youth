@@ -26,6 +26,8 @@ export class RaftManager {
   y: number;
   vx = 0;
   vy = 0;
+  /** Sail throttle: multiplies the current speed. Locked to 1 without a sail rig. */
+  speedMult = 1;
   tilesBuiltTotal = 0;
   maxTilesEver: number;
   onTilesLost?: (ev: TileLossEvent) => void;
@@ -43,6 +45,9 @@ export class RaftManager {
     this.grid = new RaftGrid(0, 0, RaftConfig.tileMaxHealth);
     for (const t of RaftConfig.startTiles) {
       if (!this.grid.has(t.x, t.y)) this.grid.addTile(t.x, t.y, RaftConfig.tileMaxHealth);
+    }
+    for (const s of RaftConfig.startStructures) {
+      this.structures.place(s.defId, s.cell);
     }
     this.maxTilesEver = this.grid.count;
     this.x = startX;
@@ -92,22 +97,34 @@ export class RaftManager {
 
   // ------------------------------------------------------------ movement
 
+  /** Whether the ship can change its downstream speed (mast + sail built). */
+  get hasSailRig(): boolean {
+    return !!this.structures.findByDef('sailRig');
+  }
+
   /**
-   * @param steerX -1..1 oar input (only applied when player is steering)
-   * @param steerY -1..1
+   * @param steerX -1..1 throttle input (helm only; ignored without a sail rig)
+   * @param steerY -1..1 vertical steering (helm only)
+   *
+   * The hull is locked to the current's speed — no speeding up or slowing
+   * down — unless a mast + sail rig is constructed.
    */
   update(dt: number, steerX: number, steerY: number): void {
-    // Current pushes the raft toward its downstream drift speed.
-    const targetVx = RaftConfig.currentSpeed;
-    this.vx += (targetVx - this.vx) * Math.min(1, dt * 0.8);
-    // Oar steering: vertical stronger than horizontal.
-    this.vx += steerX * RaftConfig.steerAccelX * dt;
+    if (this.hasSailRig) {
+      this.speedMult = Phaser.Math.Clamp(
+        this.speedMult + steerX * dt * 0.9,
+        RaftConfig.sailSpeedMultMin,
+        RaftConfig.sailSpeedMultMax
+      );
+    } else {
+      this.speedMult = 1;
+    }
+    const targetVx = RaftConfig.currentSpeed * this.speedMult;
+    this.vx += (targetVx - this.vx) * Math.min(1, dt * 1.5);
+
+    // Vertical steering from the wheel.
     this.vy += steerY * RaftConfig.steerAccelY * dt;
-    // Drag on the steered axes.
-    const drag = Math.exp(-RaftConfig.drag * dt);
-    this.vy *= drag;
-    if (steerX === 0) this.vx += (targetVx - this.vx) * Math.min(1, dt * 1.5);
-    this.vx = Phaser.Math.Clamp(this.vx, -RaftConfig.maxSpeedX, RaftConfig.currentSpeed + RaftConfig.maxSpeedX);
+    this.vy *= Math.exp(-RaftConfig.drag * dt);
     this.vy = Phaser.Math.Clamp(this.vy, -RaftConfig.maxSpeedY, RaftConfig.maxSpeedY);
 
     this.x += this.vx * dt;
@@ -161,6 +178,29 @@ export class RaftManager {
     this.rebuildSprites();
     this.onChanged?.();
     return true;
+  }
+
+  /** Structure placement: existing raft tile + structure rules (upgrades). */
+  canPlaceStructureAt(defId: string, gx: number, gy: number): boolean {
+    if (!this.grid.has(gx, gy)) return false;
+    return this.structures.canPlace(defId, cellKey(gx, gy));
+  }
+
+  placeStructure(defId: string, gx: number, gy: number): boolean {
+    if (!this.canPlaceStructureAt(defId, gx, gy)) return false;
+    this.structures.place(defId, cellKey(gx, gy));
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
+  /** World-space center of the steering wheel, if the ship still has one. */
+  wheelCenter(): { x: number; y: number } | null {
+    const wheel = this.structures.findByDef('steeringWheel');
+    if (!wheel) return null;
+    const [gx, gy] = wheel.cellKey.split(',').map(Number);
+    if (!this.grid.has(gx, gy)) return null;
+    return this.cellCenter(gx, gy);
   }
 
   // ------------------------------------------------------------ damage

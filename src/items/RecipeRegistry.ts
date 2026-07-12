@@ -18,8 +18,16 @@ const recipes: Recipe[] = [
     output: { itemId: 'sail', qty: 1 },
     coinCost: 0,
     blurb: 'Bring nine cloth my way, and a sail you gain today.'
+  },
+  {
+    id: 'mast-from-wood',
+    name: 'Raise a Mast',
+    inputs: [{ itemId: 'wood', qty: 5 }],
+    output: { itemId: 'mast', qty: 1 },
+    coinCost: 2,
+    blurb: 'Five logs and a couple of coin — a mast so fine, the wind will pine.'
   }
-  // Future: steering wheel, mast, cannon, mounted crossbow…
+  // Future: more trader services…
 ];
 
 export const RecipeRegistry = {

@@ -28,12 +28,12 @@ palette-matched to the reference sheets in `RoY Assets/`.
 
 | Input | Action |
 | --- | --- |
-| **WASD** | Move (steers the raft while the oar is readied and you're aboard) |
+| **WASD** | Move on foot / steer while at the wheel |
+| **E** | Take or release the wheel · trade · eat selected food |
 | **Mouse** | Aim |
-| **Left click** | Use equipped weapon/item (or place a tile in build mode) |
-| **E** | Interact (trader) / eat selected food |
-| **B** | Toggle build mode (place raft tiles, 1 wood each) |
-| **Q / Tab** | Ready the permanent oar |
+| **Left click** | Use weapon / chop trees / place in build mode |
+| **B** | Toggle build mode (raft tiles and deck structures) |
+| **Q / Tab** | Ready the permanent oar (a weapon — it does not steer) |
 | **1–0** | Select inventory slot |
 | **Right-click a hotbar slot** | Drop one unit (**Shift**: whole stack) |
 | **Esc** | Pause / close menus |
@@ -43,17 +43,25 @@ palette-matched to the reference sheets in `RoY Assets/`.
 
 ### How to play
 
-- The current carries the raft left→right through the world; the camera
-  follows the raft. Ready the oar (Q) to steer — vertical steering is
-  stronger than horizontal, and you brace against the raft edge so you
-  won't fall off. Select anything else to walk freely, swim, or go ashore.
+- Every ship starts with a **steering wheel**. Walk up to it and press
+  **E** to take the helm: W/S steer the ship toward either bank. Step away
+  (E again) to walk the deck, swim, or go ashore — the ship sails on
+  without you. Getting hit knocks you off the wheel.
+- The hull is **locked to the current's pace** — it cannot speed up or
+  slow down until you build a **mast** (crafted from 5 wood at a trader)
+  and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
+  trims your speed from a crawl to nearly double the current.
+- **Lumber is scarce on the water.** Chop riverside trees — 10 whacks
+  with the oar or 3 with a **hatchet** (sold by traders) — or buy wood
+  outright. Each felled tree drops one wood.
 - Days and nights last 60 s each (see the sun/moon track, top-right).
-- By day: gather floating wood/food/cloth, reach the riverside trader
-  (one appears each day — Wayne, Dwayne, Blaine, Zayne, or Thayne),
-  expand the raft in build mode.
-- By night: piranhas gnaw raft edge tiles, mosquitoes hunt you, and
-  eventually a crocodile arrives. Aim with the mouse; oar, thrown spears,
-  food/coconuts, bow and crossbow (both use arrows) all work.
+- One trader appears each day (Wayne, Dwayne, Blaine, Zayne, or Thayne).
+  They sell weapons, materials, and **ship upgrades**: cannons and auto
+  crossbows you place on deck in build mode. Cannons auto-fire at night
+  threats but eat **cannonballs**, which only traders sell. Auto
+  crossbows fire free bolts, slower and lighter.
+- Nights start gentle (a few piranhas) and get progressively meaner —
+  crocodiles join from night 2, and the packs keep growing.
 - Individual tiles have health. Sections cut off from the core tile
   (marked with a brass ring) detach and drift away with any cargo stored
   on them. Inventory capacity scales with connected raft size (2–10 slots).
@@ -125,27 +133,25 @@ works from any subdirectory:
 
 ## Roadmap (prioritized)
 
+Done since the first cut: steering wheel (manned helm), functional mast +
+sail (speed control), cannons and auto crossbows (automated defenses),
+choppable trees + hatchet, progressive night difficulty.
+
 1. **Different raft materials** — per-material durability/buoyancy in
    `RaftTile`, new registry entries.
-2. **Steering wheel** — placeable structure granting stronger steering while
-   manned (structure `interaction: 'steer'` is already stubbed).
-3. **Functional sails and masts** — wind vector in `CurrentSystem`, sail
-   boosts downstream speed; mast prerequisite.
-4. **Cannons** — placed structure, aimed like the crossbow, heavy knockback,
-   cannonball ammo.
-5. **Mounted crossbows** — manned turret using the existing weapon stats.
-6. **Automated defenses** — turret AI reusing EnemyDirector's target queries.
-7. **Advanced weapons** — swords/scimitars/atlatl as `WeaponStats` entries.
-8. **Armor** — damage-reduction slot on the player.
-9. **Crafting** — more recipes, crafting away from the trader.
-10. **More trader brothers** — per-brother stock/prices/dialogue tables.
-11. **Lions and shoreline predators** — land enemies that punish bank trips.
-12. **River biomes** — palette/doodad/enemy sets per chunk region.
-13. **Increasing difficulty** — richer EncounterConfig curves.
-14. **Objectives and expedition milestones** — distance markers, landmarks.
-15. **Fountain of Youth campaign progression** — final destination, win state.
-16. **Mobile controls** — virtual stick + buttons (input already centralized).
-17. **Save files** — serialize via `SaveDataTypes`.
+2. **Manned turret mode** — take direct control of a cannon/crossbow for
+   aimed shots (structure `interaction: 'fire'` is stubbed).
+3. **Advanced weapons** — swords/scimitars/atlatl as `WeaponStats` entries.
+4. **Armor** — damage-reduction slot on the player.
+5. **Crafting** — more recipes, crafting away from the trader.
+6. **More trader brothers** — per-brother stock/prices/dialogue tables.
+7. **Lions and shoreline predators** — land enemies that punish bank trips
+   (and make tree-chopping expeditions risky).
+8. **River biomes** — palette/doodad/enemy sets per chunk region.
+9. **Objectives and expedition milestones** — distance markers, landmarks.
+10. **Fountain of Youth campaign progression** — final destination, win state.
+11. **Mobile controls** — virtual stick + buttons (input already centralized).
+12. **Save files** — serialize via `SaveDataTypes`.
 
 ## Testing
 

@@ -6,6 +6,7 @@ import {
   RaftConfig,
   StartingLoadout,
   TraderConfig,
+  TreeConfig,
   WorldGenConfig
 } from '../config/BalanceConfig';
 import { Rng } from '../core/Rng';
@@ -64,10 +65,13 @@ export class GameScene extends Phaser.Scene {
 
   // State
   worldTimeScale = 1;
+  /** True while the player mans the steering wheel (E to engage/release). */
+  atWheel = false;
   private gameEnded = false;
   private itemsCollected = 0;
   private pickupSpawnTimer = 0;
   private prompt = '';
+  private lastHp = Infinity;
 
   // Debug
   debugVisible = false;
@@ -106,13 +110,13 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // Raft + player
+    // Raft + player (every ship starts with its steering wheel)
     const startX = 120;
     this.raft = new RaftManager(this, this.river, startX, GAME_HEIGHT / 2 - TILE);
-    this.raft.structures.place('crate', '1,0');
     this.raft.rebuildSprites();
     const spawn = this.raft.cellCenter(0, 1);
     this.player = new Player(this, this.raft, this.river, spawn.x, spawn.y);
+    this.atWheel = false;
 
     // Inventory
     this.inventory = new InventoryManager(this.raft.grid.count);
@@ -168,6 +172,7 @@ export class GameScene extends Phaser.Scene {
         });
       },
       onEnemyHit: (e, dmg) => this.damageNumber(e.x, e.y - 6, dmg, '#ffffff'),
+      onMeleeChop: (x, y, angle, stats) => this.chopSwing(x, y, angle, stats),
       toast: (t) => eventBus.emit(GameEvent.Toast, { text: t })
     });
 
@@ -201,6 +206,12 @@ export class GameScene extends Phaser.Scene {
 
     eventBus.on(GameEvent.PlayerDied, ({ cause }: { cause: string }) => {
       this.lastDeathCause = cause;
+    });
+    // A solid hit knocks the helmsman off the wheel.
+    this.lastHp = this.player.health;
+    eventBus.on(GameEvent.PlayerHealthChanged, ({ health }: { health: number }) => {
+      if (health < this.lastHp) this.atWheel = false;
+      this.lastHp = health;
     });
 
     // Debug overlay
@@ -332,12 +343,12 @@ export class GameScene extends Phaser.Scene {
     this.dayNight.update(dt);
     this.nightOverlay.setAlpha(this.dayNight.darkness * DayNightConfig.nightOverlayAlpha);
 
-    // Steering: oar readied while standing on the raft.
+    // Helm: steering happens only while the player mans the wheel (E).
     const moveX = (this.keys.A.isDown ? -1 : 0) + (this.keys.D.isDown ? 1 : 0);
     const moveY = (this.keys.W.isDown ? -1 : 0) + (this.keys.S.isDown ? 1 : 0);
-    // Steering requires the oar explicitly readied (Q/Tab), not just the
-    // oar-as-fallback-weapon — otherwise you could never step off the raft.
-    const steering = this.combat.oarSelected && this.player.state === 'raft' && !this.player.dead;
+    const wheelPos = this.raft.wheelCenter();
+    if (!wheelPos) this.atWheel = false; // wheel destroyed or detached
+    const steering = this.atWheel && !this.player.dead;
     const prevRaftX = this.raft.x;
     const prevRaftY = this.raft.y;
     this.raft.update(dt, steering ? moveX : 0, steering ? moveY : 0);
@@ -352,8 +363,9 @@ export class GameScene extends Phaser.Scene {
       { moveX, moveY, aimX: aim.x, aimY: aim.y },
       raftDx,
       raftDy,
-      steering
+      steering ? wheelPos : null
     );
+    this.updateAutoDefenses(dt);
     if (wasState !== 'swim' && this.player.state === 'swim') {
       this.splash(this.player.x, this.player.y);
       this.sfx('splash');
@@ -426,9 +438,9 @@ export class GameScene extends Phaser.Scene {
 
   private seedInitialPickups(): void {
     const cam = this.cameras.main;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const wp = this.river.randomWaterPoint(this.rng, cam.scrollX + 100, cam.scrollX + GAME_WIDTH + 300);
-      this.pickups.spawn(this.rng.chance(0.6) ? 'wood' : this.rng.pick(['food', 'cloth', 'coconut']), wp.x, wp.y);
+      this.pickups.spawn(this.rng.chance(0.25) ? 'wood' : this.rng.pick(['food', 'cloth', 'coconut']), wp.x, wp.y);
     }
   }
 
@@ -442,9 +454,15 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const x0 = cam.scrollX + GAME_WIDTH + 20;
     const x1 = x0 + 120;
-    const roll = this.rng.next();
-    const itemId =
-      roll < 0.45 ? 'wood' : roll < 0.62 ? 'food' : roll < 0.76 ? 'cloth' : roll < 0.86 ? 'coconut' : roll < 0.95 ? 'arrow' : 'spear';
+    let roll = this.rng.next();
+    let itemId = WorldGenConfig.pickupWeights[0].itemId;
+    for (const w of WorldGenConfig.pickupWeights) {
+      roll -= w.weight;
+      if (roll <= 0) {
+        itemId = w.itemId;
+        break;
+      }
+    }
     if (this.rng.chance(0.72)) {
       const wp = this.river.randomWaterPoint(this.rng, x0, x1);
       this.pickups.spawn(itemId, wp.x, wp.y);
@@ -501,12 +519,22 @@ export class GameScene extends Phaser.Scene {
     this.sfx('click');
   }
 
+  /** Structure item selected? Build mode places that instead of a tile. */
+  private selectedStructureId(): string | null {
+    if (this.combat.oarSelected) return null;
+    const stack = this.inventory.selectedStack();
+    if (!stack) return null;
+    return ItemRegistry.get(stack.itemId).structureId ?? null;
+  }
+
   private updateBuildPreview(aim: Phaser.Math.Vector2): void {
     if (!this.buildMode) return;
     const { gx, gy } = this.raft.worldToCell(aim.x, aim.y);
     const pos = this.raft.cellToWorld(gx, gy);
-    const hasWood = this.inventory.countOf('wood') >= RaftConfig.woodPerTile;
-    const ok = this.raft.canPlaceAt(gx, gy, hasWood);
+    const structureId = this.selectedStructureId();
+    const ok = structureId
+      ? this.raft.canPlaceStructureAt(structureId, gx, gy)
+      : this.raft.canPlaceAt(gx, gy, this.inventory.countOf('wood') >= RaftConfig.woodPerTile);
     this.buildPreview.setPosition(Math.round(pos.x), Math.round(pos.y));
     this.buildPreview.setFillStyle(ok ? 0x50c040 : 0xc04040, 0.35);
     this.buildPreview.setStrokeStyle(1, ok ? 0x90ff70 : 0xff7070, 0.8);
@@ -514,6 +542,27 @@ export class GameScene extends Phaser.Scene {
 
   private tryPlaceTile(wx: number, wy: number): void {
     const { gx, gy } = this.raft.worldToCell(wx, wy);
+    const structureId = this.selectedStructureId();
+    if (structureId) {
+      if (!this.raft.canPlaceStructureAt(structureId, gx, gy)) {
+        this.sfx('invalid');
+        const needsMast = structureId === 'sailRig';
+        eventBus.emit(GameEvent.Toast, {
+          text: needsMast ? 'A sail needs a mast to hang from' : 'Needs an empty raft tile'
+        });
+        return;
+      }
+      const stack = this.inventory.selectedStack()!;
+      this.inventory.remove(stack.itemId, 1);
+      this.raft.placeStructure(structureId, gx, gy);
+      const c = this.raft.cellCenter(gx, gy);
+      this.woodParticles(c.x, c.y, 6);
+      this.sfx('place');
+      if (structureId === 'sailRig') {
+        eventBus.emit(GameEvent.Toast, { text: 'Sail rigged! A/D at the wheel to trim speed.' });
+      }
+      return;
+    }
     const hasWood = this.inventory.countOf('wood') >= RaftConfig.woodPerTile;
     if (!this.raft.canPlaceAt(gx, gy, hasWood)) {
       this.sfx('invalid');
@@ -535,6 +584,23 @@ export class GameScene extends Phaser.Scene {
     if (this.trader.open) return;
     if (this.trader.playerInRange(this.player.x, this.player.y)) {
       this.openTrader();
+      return;
+    }
+    // Take / release the wheel.
+    if (this.atWheel) {
+      this.atWheel = false;
+      this.sfx('click');
+      return;
+    }
+    const wheel = this.raft.wheelCenter();
+    if (
+      wheel &&
+      this.player.state === 'raft' &&
+      Phaser.Math.Distance.Between(this.player.x, this.player.y, wheel.x, wheel.y) < RaftConfig.wheelReach
+    ) {
+      this.atWheel = true;
+      this.setBuildMode(false);
+      this.sfx('click');
       return;
     }
     // Eat selected food.
@@ -649,10 +715,24 @@ export class GameScene extends Phaser.Scene {
 
   private updatePrompt(): void {
     let text = '';
+    const wheel = this.raft.wheelCenter();
     if (this.trader.playerInRange(this.player.x, this.player.y) && !this.trader.open) {
       text = `E — trade with ${this.trader.name}`;
+    } else if (this.atWheel) {
+      text = this.raft.hasSailRig
+        ? 'W/S steer · A/D trim sail · E — release the wheel'
+        : 'W/S steer · E — release the wheel';
+    } else if (
+      wheel &&
+      this.player.state === 'raft' &&
+      Phaser.Math.Distance.Between(this.player.x, this.player.y, wheel.x, wheel.y) < RaftConfig.wheelReach
+    ) {
+      text = 'E — take the wheel';
     } else if (this.buildMode) {
-      text = 'Build mode: click a cell beside the raft (B to exit)';
+      const structureId = this.selectedStructureId();
+      text = structureId
+        ? 'Build mode: click a raft tile to place the structure (B to exit)'
+        : 'Build mode: click a cell beside the raft (B to exit)';
     } else {
       const stack = this.inventory.selectedStack();
       if (!this.combat.oarSelected && stack && ItemRegistry.get(stack.itemId).food) {
@@ -666,6 +746,66 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------ helpers
+
+  /** Melee swings fell trees: 10 oar chops or 3 hatchet chops per trunk. */
+  private chopSwing(x: number, y: number, angle: number, stats: { range: number; treeDamage?: number }): void {
+    const dmg = stats.treeDamage ?? 0;
+    if (dmg <= 0) return;
+    const reach = stats.range + TreeConfig.hitRadius;
+    for (const tree of this.river.treesNear(x, y, reach)) {
+      const toTree = Math.atan2(tree.y - y, tree.x - x);
+      if (Math.abs(Phaser.Math.Angle.Wrap(toTree - angle)) > Phaser.Math.DegToRad(75)) continue;
+      this.sfx('wood-crack');
+      this.woodParticles(tree.x, tree.y - 6, 3);
+      this.damageNumber(tree.x, tree.y - 14, dmg, '#b08c52');
+      if (this.river.damageTree(tree, dmg)) {
+        this.sfx('tile-destroyed');
+        this.woodParticles(tree.x, tree.y - 4, 10);
+        this.pickups.spawn('wood', tree.x + 6, tree.y, TreeConfig.woodDrop);
+        this.pickupText(tree.x, tree.y - 10, 'Timber!');
+      }
+      break; // one trunk per swing
+    }
+  }
+
+  /** Cannons and auto crossbows on deck fire at nearby enemies by themselves. */
+  private updateAutoDefenses(dt: number): void {
+    for (const inst of this.raft.structures.all()) {
+      if (!inst.def.ability || inst.def.ability === 'wind-boost') continue;
+      inst.cooldown = Math.max(0, inst.cooldown - dt);
+      if (inst.cooldown > 0) continue;
+      const [gx, gy] = inst.cellKey.split(',').map(Number);
+      const origin = this.raft.cellCenter(gx, gy);
+      const isCannon = inst.def.ability === 'cannon-shot';
+      const range = isCannon ? 170 : 130;
+      // Nearest living enemy in range
+      let target: { x: number; y: number } | null = null;
+      let best = range;
+      this.enemies.each((e) => {
+        const d = Phaser.Math.Distance.Between(origin.x, origin.y, e.x, e.y);
+        if (d < best) {
+          best = d;
+          target = { x: e.x, y: e.y };
+        }
+      });
+      if (!target) continue;
+      if (isCannon && this.inventory.remove('cannonball', 1) < 1) continue;
+      const t = target as { x: number; y: number };
+      const angle = Math.atan2(t.y - origin.y, t.x - origin.x);
+      this.projectiles.fire(origin.x, origin.y, angle, {
+        kind: 'ranged',
+        damage: isCannon ? 8 : 3,
+        knockback: isCannon ? 160 : 60,
+        cooldown: 0,
+        range: range + 30,
+        projectileSpeed: isCannon ? 200 : 240,
+        projectileTexture: isCannon ? 'item-cannonball' : 'proj-bolt'
+      });
+      inst.cooldown = isCannon ? 4 : 2.2;
+      this.sfx(isCannon ? 'croc-strike' : 'shoot');
+      if (isCannon) this.cameras.main.shake(90, 0.004);
+    }
+  }
 
   private redirectPiranhasToBait(x: number, y: number): void {
     this.enemies.each((e) => {

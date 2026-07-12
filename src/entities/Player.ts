@@ -51,11 +51,26 @@ export class Player {
 
   /**
    * @param raftDx raft movement this frame (applied while standing on it)
-   * @param steering whether WASD is currently acting as the oar (movement damped, kept aboard)
+   * @param wheelPos when set, the player is at the helm: pinned to the wheel,
+   *                 WASD goes to the ship instead of their feet.
    */
-  update(dt: number, input: PlayerInput, raftDx: number, raftDy: number, steering: boolean): void {
+  update(
+    dt: number,
+    input: PlayerInput,
+    raftDx: number,
+    raftDy: number,
+    wheelPos: { x: number; y: number } | null
+  ): void {
     if (this.dead) return;
     this.invuln = Math.max(0, this.invuln - dt);
+
+    if (wheelPos) {
+      this.sprite.setPosition(wheelPos.x, wheelPos.y - 3);
+      this.state = 'raft';
+      this.updateAnimation({ ...input, moveX: 0, moveY: 0 });
+      this.shadow.setPosition(this.sprite.x, this.sprite.y + 6).setVisible(true);
+      return;
+    }
 
     // Ride the raft.
     if (this.state === 'raft') {
@@ -66,24 +81,11 @@ export class Player {
     // Movement speed by state.
     let speed = PlayerConfig.walkSpeed;
     if (this.state === 'swim') speed = PlayerConfig.swimSpeed;
-    if (steering) speed *= 0.5;
 
     let nx = this.sprite.x + input.moveX * speed * dt + this.kx * dt;
     let ny = this.sprite.y + input.moveY * speed * dt + this.ky * dt;
     this.kx *= Math.exp(-8 * dt);
     this.ky *= Math.exp(-8 * dt);
-
-    // While bracing with the oar, stay aboard: reject moves that would leave the raft.
-    if (steering && this.state === 'raft') {
-      if (!this.raft.isOnRaft(nx, ny)) {
-        if (this.raft.isOnRaft(nx, this.sprite.y)) ny = this.sprite.y;
-        else if (this.raft.isOnRaft(this.sprite.x, ny)) nx = this.sprite.x;
-        else {
-          nx = this.sprite.x;
-          ny = this.sprite.y;
-        }
-      }
-    }
 
     // Structures block walking on the raft.
     if (this.raft.blockedByStructure(nx, ny)) {

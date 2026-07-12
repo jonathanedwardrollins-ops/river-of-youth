@@ -104,9 +104,9 @@ export class PauseScene extends Phaser.Scene {
         GAME_WIDTH / 2,
         GAME_HEIGHT / 2,
         [
-          'WASD move/steer   mouse aim   LMB use',
-          'E interact/eat    B build     Q/Tab oar',
-          '1-0 slots   RMB drop (shift: stack)',
+          'WASD move (steers at wheel)   mouse aim',
+          'E wheel/trade/eat   LMB use/chop   B build',
+          'Q/Tab oar   1-0 slots   RMB drop (shift: stack)',
           'Esc pause   M mute   F2 debug'
         ].join('\n'),
         {
