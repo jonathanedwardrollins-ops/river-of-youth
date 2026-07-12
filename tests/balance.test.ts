@@ -13,8 +13,9 @@ describe('progressive night difficulty', () => {
     expect(n1.mosquitoes).toBeLessThanOrEqual(2);
   });
 
-  it('crocodiles arrive by night 2', () => {
-    expect(enemiesForNight(2).crocodiles).toBeGreaterThanOrEqual(1);
+  it('crocodiles hold off until night 3', () => {
+    expect(enemiesForNight(2).crocodiles).toBe(0);
+    expect(enemiesForNight(3).crocodiles).toBeGreaterThanOrEqual(1);
   });
 
   it('counts never decrease from night to night', () => {

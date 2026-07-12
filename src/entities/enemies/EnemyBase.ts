@@ -31,6 +31,8 @@ export abstract class EnemyBase {
   stateTime = 0;
   dead = false;
   abstract readonly kind: string;
+  /** True for tier-tinted (tougher) stock — worth a bounty bonus. */
+  tiered = false;
   protected kx = 0;
   protected ky = 0;
   /** Tier tint (1 color, or 4 corner colors for the striped tier). */
@@ -75,6 +77,7 @@ export abstract class EnemyBase {
   applyTier(healthMult: number, tint: number[] | null): void {
     this.health = Math.round(this.health * healthMult);
     this.baseTint = tint;
+    this.tiered = tint !== null;
     this.restoreTint();
   }
 

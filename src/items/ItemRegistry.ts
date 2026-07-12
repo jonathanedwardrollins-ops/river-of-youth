@@ -192,8 +192,8 @@ const defs: ItemDef[] = [
     icon: 'item-hatchet',
     worldSprite: 'item-hatchet',
     stackSize: 5,
-    sellValue: 6,
-    buyValue: 12,
+    sellValue: 2,
+    buyValue: 5,
     usable: true,
     throwable: false,
     weapon: {
@@ -224,8 +224,8 @@ const defs: ItemDef[] = [
     icon: 'item-cannon',
     worldSprite: 'item-cannon',
     stackSize: 1,
-    sellValue: 20,
-    buyValue: 40,
+    sellValue: 14,
+    buyValue: 28,
     usable: false,
     throwable: false,
     structureId: 'cannon',
@@ -237,8 +237,8 @@ const defs: ItemDef[] = [
     icon: 'item-crossbow',
     worldSprite: 'item-crossbow',
     stackSize: 1,
-    sellValue: 15,
-    buyValue: 30,
+    sellValue: 10,
+    buyValue: 20,
     usable: false,
     throwable: false,
     structureId: 'mountedCrossbow',
@@ -288,7 +288,7 @@ const defs: ItemDef[] = [
     usable: false,
     throwable: false,
     structureId: 'lantern',
-    description: 'Place on deck (B). Pushes back the dark; bugs hate it.'
+    description: 'Lights the dark, reveals ore, repels bugs. Never lost once aboard.'
   },
   {
     id: 'mast',

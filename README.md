@@ -54,14 +54,19 @@ palette-matched to the reference sheets in `RoY Assets/`.
   trims your speed from a crawl to nearly double the current.
 - **Mid-river rocks are the river's teeth.** The current quickens as you
   near one and drags the hull toward the stone — steer wide *early*.
-  Touching a rock shatters a tile outright. But **ore shimmers** beside
-  some rocks: an anonymous glint until your **lantern light** falls on it,
-  revealing copper (4c), silver (8c) or — from night 3 — rare gold (12c).
+  A touch shatters a plain tile; a **reinforced plank survives one graze**.
+  **Ore shimmers** beside half the rocks: an anonymous glint until your
+  **lantern light** falls on it, revealing copper (4c), silver (8c) or —
+  from night 3 — rare gold (12c). The lantern is never lost once aboard:
+  it shrugs off damage and hops to a surviving plank if its tile breaks.
+- **Slain hostiles drop bounties** — piranhas and mosquitoes 1c, boars
+  and snakes 1c, crocodiles 5c, +1c for tier-tinted stock. Fighting the
+  night is how you afford the guns.
 - **Lumber is scarce on the water** (most goods wash up on the banks).
   Chop riverside trees — 10 whacks with the oar or 3 with a **hatchet**
-  (wears out after 30 hits; they stack 5 to a slot) — or buy wood at 3c.
+  (5c, wears out after 50 hits; they stack 5 to a slot) — or buy wood at 3c.
 - Days and nights last 60 s each. Rain sometimes sweeps through and
-  quickens the current. Every river mile holds a small coin cache.
+  quickens the current. Every river mile holds a 6-coin expedition cache.
 - **Two merchant brothers switch off daily.** Thayne the *outfitter*
   (odd days, armor stand by his stall) sells the sword, bow, arrow
   bundles (5 for 3c, 10 for 5c) and upgradeable **armor** — hat (+1 max
@@ -76,9 +81,9 @@ palette-matched to the reference sheets in `RoY Assets/`.
   their charge toward you and stay on task) and **snakes** coiled by the
   trees you'd like to chop.
 - Nights start gentle and get progressively meaner — crocodiles join
-  from night 2, fighting in passes: charge, one tile-breaking bite, then
-  back off before the next run. From night 3 enemies come tougher in
-  visible tiers (red-eyed → purple → striped).
+  from night 3, fighting in passes: charge, one tile-breaking bite, then
+  a long back-off before the next run. From night 3 enemies come tougher
+  in visible tiers (red-eyed → purple → striped).
 - The ship caps at **16 tiles**. In build mode, click open water to
   extend, a damaged tile to **repair** (1 wood), or a healthy tile to
   **reinforce** with iron-strapped planks (2 wood — survives a gator

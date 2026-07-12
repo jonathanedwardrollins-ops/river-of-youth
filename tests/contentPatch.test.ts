@@ -139,8 +139,11 @@ describe('gator bites and reinforced planks', () => {
 });
 
 describe('gear wear', () => {
-  it('hatchets last 30 hits', () => {
-    expect(HatchetConfig.durability).toBe(30);
+  it('hatchets last 50 hits and cost 5 coins', () => {
+    expect(HatchetConfig.durability).toBe(50);
+    expect(ItemRegistry.get('hatchet').buyValue).toBe(5);
+    // Selling must not print money against the 5c buy price.
+    expect(ItemRegistry.get('hatchet').sellValue).toBeLessThan(5);
   });
 
   it('hatchets stack to 5 in one slot', () => {
@@ -172,9 +175,10 @@ describe('ore, armor and rock hazards', () => {
     expect(armorUpgradePrice(2)).toBe(20);
   });
 
-  it('a rock touch destroys even a reinforced tile', async () => {
+  it('a rock touch destroys a plain tile but a reinforced plank survives one', async () => {
     const { RockConfig } = await import('../src/config/BalanceConfig');
-    expect(RockConfig.tileDamage).toBeGreaterThanOrEqual(RaftConfig.strongTileHealth);
+    expect(RockConfig.tileDamage).toBeGreaterThanOrEqual(RaftConfig.tileMaxHealth);
+    expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.strongTileHealth);
     expect(RockConfig.suctionStrength).toBeGreaterThan(0);
   });
 
@@ -187,5 +191,38 @@ describe('ore, armor and rock hazards', () => {
   it('gators bite fast and back off long', () => {
     expect(EnemyConfig.crocodile.latchSeconds).toBeLessThanOrEqual(0.6);
     expect(EnemyConfig.crocodile.retreatSeconds).toBeGreaterThan(1.5);
+  });
+});
+
+describe('bounties and the unlosable lantern', () => {
+  it('hostiles pay bounties, crocs pay most, fish pay nothing', async () => {
+    const { BountyConfig } = await import('../src/config/BalanceConfig');
+    expect(BountyConfig.coins.crocodile).toBeGreaterThan(BountyConfig.coins.piranha);
+    expect(BountyConfig.coins.fish).toBe(0);
+    expect(BountyConfig.tierBonus).toBeGreaterThan(0);
+  });
+
+  it('the lantern is indestructible; other structures are not', async () => {
+    const { StructureDefs, StructureManager } = await import('../src/raft/StructureManager');
+    expect(StructureDefs.lantern.indestructible).toBe(true);
+    expect(StructureDefs.cannon.indestructible).toBeFalsy();
+    // Damage passes clean through a lantern to the tile beneath.
+    const s = new StructureManager();
+    s.place('lantern', '0,0');
+    const result = s.absorbDamage('0,0', 8);
+    expect(result.leftover).toBe(8);
+    expect(result.broke).toBe(false);
+    expect(s.at('0,0')?.def.id).toBe('lantern');
+  });
+
+  it('first gun is affordable: milestone + a modest night covers the crossbow', async () => {
+    const { MilestoneConfig, BountyConfig } = await import('../src/config/BalanceConfig');
+    const { stockFor } = await import('../src/systems/TradeLogic');
+    const { TraderPersonalities, StartingLoadout } = await import('../src/config/BalanceConfig');
+    const xbow = stockFor(TraderPersonalities.Blaine).find((e) => e.key === 'autoxbow')!;
+    // Two days of caches + one gentle night's bounties + starting purse.
+    const twoDays = 2 * MilestoneConfig.rewardCoins * 1.7;
+    const night1 = 2 * BountyConfig.coins.piranha + BountyConfig.coins.mosquito;
+    expect(StartingLoadout.coins + twoDays + night1).toBeGreaterThanOrEqual(xbow.price);
   });
 });

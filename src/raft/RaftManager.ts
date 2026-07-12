@@ -253,18 +253,13 @@ export class RaftManager {
     if (result.destroyed) {
       const lost: string[] = [key];
       const center = this.cellCenter(gx, gy);
-      // Structure directly on a destroyed tile goes down with it.
-      if (this.structures.at(key)) {
-        this.structures.remove(key);
-        this.removeStructureSprite(key);
-      }
+      // Structure directly on a destroyed tile goes down with it
+      // (indestructible fixtures hop to a surviving tile instead).
+      this.dropStructureAt(key);
       for (const det of result.detached) {
         const dk = cellKey(det.x, det.y);
         lost.push(dk);
-        if (this.structures.at(dk)) {
-          this.structures.remove(dk);
-          this.removeStructureSprite(dk);
-        }
+        this.dropStructureAt(dk);
         this.spawnDetachedDebris(det);
       }
       this.rebuildSprites();
@@ -288,6 +283,31 @@ export class RaftManager {
       }
     }
     return best;
+  }
+
+  /**
+   * A tile carrying a structure was lost. Normal structures sink with it;
+   * indestructible ones (the lantern) relocate to a surviving free tile.
+   */
+  private dropStructureAt(key: string): void {
+    const inst = this.structures.at(key);
+    if (!inst) return;
+    this.structures.remove(key);
+    this.removeStructureSprite(key);
+    if (!inst.def.indestructible) return;
+    // The grid has already shed the lost tiles — pick any free survivor.
+    for (const t of this.grid.all()) {
+      const tk = cellKey(t.x, t.y);
+      if (!this.structures.at(tk)) {
+        this.structures.place(inst.def.id, tk);
+        return;
+      }
+    }
+    // Every surviving tile is occupied (vanishingly rare): share the core.
+    const coreKey = cellKey(this.grid.core.x, this.grid.core.y);
+    if (this.grid.count > 0 && !this.structures.at(coreKey)) {
+      this.structures.place(inst.def.id, coreKey);
+    }
   }
 
   private spawnDetachedDebris(tile: RaftTileData): void {

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DEBUG_KEY, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
 import {
   ArmorConfig,
+  BountyConfig,
   DayNightConfig,
   EnemyConfig,
   MilestoneConfig,
@@ -184,6 +185,14 @@ export class GameScene extends Phaser.Scene {
         // Felled wildlife leaves meat behind.
         if (e.kind === 'fish') this.pickups.spawn('food', e.x, e.y, EnemyConfig.fish.foodDrop);
         if (e.kind === 'boar') this.pickups.spawn('food', e.x, e.y, EnemyConfig.boar.foodDrop);
+        // Bounty: the night pays for the guns that fight it.
+        const bounty = (BountyConfig.coins[e.kind] ?? 0) + (e.tiered ? BountyConfig.tierBonus : 0);
+        if (bounty > 0) {
+          this.coins += bounty;
+          eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+          this.pickupText(e.x, e.y - 8, `+${bounty}c`);
+          this.sfx('coin');
+        }
       },
       sfx: (n) => this.sfx(n),
       shake: (i) => this.cameras.main.shake(180, i)

@@ -19,18 +19,18 @@ export interface StockEntry {
 const COMMON_STOCK: StockEntry[] = [
   { key: 'wood', label: 'Wood', icon: 'item-wood', price: 3, itemId: 'wood', qty: 1 },
   { key: 'food', label: 'Food', icon: 'item-food', price: 3, itemId: 'food', qty: 1 },
-  { key: 'hatchet', label: 'Hatchet', icon: 'item-hatchet', price: 12, itemId: 'hatchet', qty: 1 }
+  { key: 'hatchet', label: 'Hatchet', icon: 'item-hatchet', price: 5, itemId: 'hatchet', qty: 1 }
 ];
 
 /** Blaine: everything for the ship. */
 const SHIPWRIGHT_STOCK: StockEntry[] = [
   { key: 'mast', label: 'Mast', icon: 'item-mast', price: 10, itemId: 'mast', qty: 1 },
   { key: 'sail', label: 'Sail', icon: 'item-sail', price: 25, itemId: 'sail', qty: 1 },
-  { key: 'cannon', label: 'Cannon', icon: 'item-cannon', price: 40, itemId: 'cannon', qty: 1 },
-  { key: 'autoxbow', label: 'Auto Crossbow', icon: 'item-crossbow', price: 30, itemId: 'autocrossbow', qty: 1 },
+  { key: 'cannon', label: 'Cannon', icon: 'item-cannon', price: 28, itemId: 'cannon', qty: 1 },
+  { key: 'autoxbow', label: 'Auto Crossbow', icon: 'item-crossbow', price: 20, itemId: 'autocrossbow', qty: 1 },
   { key: 'lantern', label: 'Lantern', icon: 'item-lantern', price: 10, itemId: 'lantern', qty: 1 },
-  { key: 'balls5', label: 'Cannonballs ×5', icon: 'item-cannonball', price: 12, itemId: 'cannonball', qty: 5 },
-  { key: 'balls10', label: 'Cannonballs ×10', icon: 'item-cannonball', price: 20, itemId: 'cannonball', qty: 10 },
+  { key: 'balls5', label: 'Cannonballs ×5', icon: 'item-cannonball', price: 8, itemId: 'cannonball', qty: 5 },
+  { key: 'balls10', label: 'Cannonballs ×10', icon: 'item-cannonball', price: 14, itemId: 'cannonball', qty: 10 },
   { key: 'plating', label: 'Hull Plating (all planks)', icon: 'item-wood', price: 30, special: 'hull-plating' }
 ];
 

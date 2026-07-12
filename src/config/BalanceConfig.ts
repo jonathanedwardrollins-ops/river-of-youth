@@ -111,14 +111,17 @@ export const CurrentConfig = {
 };
 
 export const RockConfig = {
-  /** A rock touch destroys the tile outright (reinforced or not). */
-  tileDamage: 999,
+  /**
+   * A rock touch destroys a plain tile outright (10 HP), but a reinforced
+   * plank (16 HP) survives one graze — plating is the counter-play.
+   */
+  tileDamage: 12,
   /** Seconds between hits from the same rock (prevents chain-shredding). */
   hitCooldown: 1.2,
   /** Vertical shove away from the rock (px/s). */
   repulse: 40,
   /** Rocks per chunk: 0..max, weighted low. */
-  maxPerChunk: 2,
+  maxPerChunk: 1,
   /** Collision radius around a rock's center (px). */
   radius: 8,
   /**
@@ -137,7 +140,7 @@ export const RockConfig = {
 /** Ore shimmers beside rocks, revealed by lantern light. */
 export const OreConfig = {
   /** Chance a rock has an ore deposit beside it. */
-  chancePerRock: 0.35,
+  chancePerRock: 0.5,
   /** Gold never appears before this day (night 3 onward). */
   goldFromDay: 3,
   /** Type weights [copper, silver, gold]; gold weight applies once unlocked. */
@@ -151,7 +154,21 @@ export const MilestoneConfig = {
   /** World pixels per river mile (~68 s of drift). */
   pxPerMile: 1500,
   /** Coins found "cached by earlier expeditions" at each mile marker. */
-  rewardCoins: 3
+  rewardCoins: 6
+};
+
+/** Coins dropped by slain hostiles — fighting the night pays for the guns. */
+export const BountyConfig = {
+  coins: {
+    piranha: 1,
+    mosquito: 1,
+    crocodile: 5,
+    boar: 1,
+    snake: 1,
+    fish: 0
+  } as Record<string, number>,
+  /** Extra coins from tier-tinted (red/purple/striped) enemies. */
+  tierBonus: 1
 };
 
 export const WeatherConfig = {
@@ -200,7 +217,7 @@ export const EnemyConfig = {
     /** Short telegraph before the bite lands. */
     latchSeconds: 0.5,
     /** After a bite the gator backs well off before charging again. */
-    retreatSeconds: 2.4,
+    retreatSeconds: 3.5,
     retreatSpeed: 38,
     /** Knockback multiplier when the gator itself is struck (recoil). */
     hitRecoilMult: 2.2
@@ -250,7 +267,7 @@ export const EnemyConfig = {
  */
 export const EncounterConfig = {
   night1: { piranhas: 2, mosquitoes: 1, crocodiles: 0 },
-  perNightBonus: { piranhas: 1.5, mosquitoes: 1, crocodiles: 1 },
+  perNightBonus: { piranhas: 1, mosquitoes: 1, crocodiles: 0.5 },
   caps: { piranhas: 10, mosquitoes: 7, crocodiles: 3 },
   maxAlive: 14,
   /** Seconds into night when crocodiles start showing up. */
@@ -351,7 +368,7 @@ export const WorldGenConfig = {
 
 export const HatchetConfig = {
   /** Landed hits before the hatchet breaks. */
-  durability: 30
+  durability: 50
 };
 
 /**

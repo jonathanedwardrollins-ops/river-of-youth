@@ -17,6 +17,8 @@ export interface StructureDef {
   ability?: 'bolt-shot' | 'cannon-shot' | 'wind-boost' | 'light';
   /** May only be placed on a cell already holding this structure (upgrades). */
   placeOn?: string;
+  /** Cannot be damaged, and relocates instead of sinking with its tile. */
+  indestructible?: boolean;
   implemented: boolean;
 }
 
@@ -87,6 +89,9 @@ export const StructureDefs: Record<string, StructureDef> = {
     collides: false,
     interaction: 'none',
     ability: 'light',
+    // Once bought, never lost: shrugs off damage and hops to a surviving
+    // tile when its own plank goes down.
+    indestructible: true,
     implemented: true
   }
 };
@@ -143,6 +148,8 @@ export class StructureManager {
   absorbDamage(cellKey: string, amount: number): { leftover: number; broke: boolean } {
     const inst = this.byCell.get(cellKey);
     if (!inst) return { leftover: amount, broke: false };
+    // Indestructible fixtures don't soak — damage passes through to the tile.
+    if (inst.def.indestructible) return { leftover: amount, broke: false };
     const absorbed = Math.min(inst.health, amount);
     inst.health -= absorbed;
     if (inst.health <= 0) {
