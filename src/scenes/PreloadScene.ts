@@ -35,6 +35,8 @@ export class PreloadScene extends Phaser.Scene {
     mk('mosquito-fly', 'mosquito', [0, 1], 14);
     mk('croc-swim', 'croc', [0, 1], 3);
     mk('croc-bite', 'croc', [2, 0], 6, 0);
+    mk('boar-walk', 'boar', [0, 1], 6);
+    mk('fish-swim', 'fish', [0, 1], 4);
     mk('water-flow', 'water', [0, 1, 2, 3], 5);
   }
 }

@@ -15,6 +15,8 @@ export interface RaftTileData {
   y: number;
   health: number;
   maxHealth: number;
+  /** 0 = plain planks, 1 = reinforced. */
+  level: number;
 }
 
 const ORTHO: ReadonlyArray<[number, number]> = [
@@ -61,9 +63,27 @@ export class RaftGrid {
   }
 
   addTile(x: number, y: number, maxHealth: number): RaftTileData {
-    const tile: RaftTileData = { x, y, health: maxHealth, maxHealth };
+    const tile: RaftTileData = { x, y, health: maxHealth, maxHealth, level: 0 };
     this.tiles.set(cellKey(x, y), tile);
     return tile;
+  }
+
+  /** Restores a damaged tile to full health. Returns false if not needed. */
+  repairTile(x: number, y: number): boolean {
+    const tile = this.get(x, y);
+    if (!tile || tile.health >= tile.maxHealth) return false;
+    tile.health = tile.maxHealth;
+    return true;
+  }
+
+  /** Upgrades a plain tile to reinforced planks. Returns false if already upgraded. */
+  upgradeTile(x: number, y: number, newMaxHealth: number): boolean {
+    const tile = this.get(x, y);
+    if (!tile || tile.level >= 1) return false;
+    tile.level = 1;
+    tile.maxHealth = newMaxHealth;
+    tile.health = newMaxHealth;
+    return true;
   }
 
   /** Removes a tile. Returns tiles that became disconnected from the core. */

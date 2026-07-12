@@ -19,6 +19,7 @@ export class UIScene extends Phaser.Scene {
   private hearts: Phaser.GameObjects.Image[] = [];
   private raftText!: Phaser.GameObjects.Text;
   private coinText!: Phaser.GameObjects.Text;
+  private mileText!: Phaser.GameObjects.Text;
   private dayText!: Phaser.GameObjects.Text;
   private trackBg!: Phaser.GameObjects.Rectangle;
   private trackIcon!: Phaser.GameObjects.Image;
@@ -53,6 +54,7 @@ export class UIScene extends Phaser.Scene {
     }
     this.raftText = this.add.text(8, 18, '', { ...FONT, fontSize: '8px', color: PAPER, stroke: INK, strokeThickness: 2 });
     this.coinText = this.add.text(8, 28, '', { ...FONT, fontSize: '8px', color: '#e8bf5e', stroke: INK, strokeThickness: 2 });
+    this.mileText = this.add.text(8, 38, '', { ...FONT, fontSize: '8px', color: '#7fa3b0', stroke: INK, strokeThickness: 2 });
 
     // Day/night track (top-right)
     this.dayText = this.add
@@ -82,26 +84,34 @@ export class UIScene extends Phaser.Scene {
     this.createHotbar();
     this.warnGfx = this.add.graphics().setDepth(5);
 
-    // Events
-    eventBus.on(GameEvent.PlayerHealthChanged, ({ health, max }: { health: number; max: number }) =>
+    // Events — tracked so a stopped UI scene never receives stale updates.
+    const listeners: Array<[string, (...args: never[]) => void]> = [];
+    const on = <T>(event: string, fn: (payload: T) => void) => {
+      eventBus.on(event, fn);
+      listeners.push([event, fn as (...args: never[]) => void]);
+    };
+    on<{ health: number; max: number }>(GameEvent.PlayerHealthChanged, ({ health, max }) =>
       this.refreshHearts(health, max)
     );
-    eventBus.on(GameEvent.RaftChanged, ({ tiles, maxTiles }: { tiles: number; maxTiles: number }) => {
+    on<{ tiles: number; maxTiles: number }>(GameEvent.RaftChanged, ({ tiles, maxTiles }) => {
       this.raftText.setText(`Raft: ${tiles} / ${maxTiles} tiles`);
     });
-    eventBus.on(GameEvent.CoinsChanged, ({ coins }: { coins: number }) => {
+    on<{ coins: number }>(GameEvent.CoinsChanged, ({ coins }) => {
       this.coinText.setText(`⛁ ${coins} coins`);
       this.refreshShop();
     });
-    eventBus.on(GameEvent.InventoryChanged, (snap: InventorySnapshot & { oarSelected: boolean }) => {
+    on<InventorySnapshot & { oarSelected: boolean }>(GameEvent.InventoryChanged, (snap) => {
       this.refreshHotbar(snap);
       this.refreshShop();
     });
-    eventBus.on(GameEvent.Toast, ({ text }: { text: string }) => this.toast(text));
-    eventBus.on(GameEvent.Prompt, ({ text }: { text: string }) => this.promptText.setText(text));
-    eventBus.on(GameEvent.BuildModeChanged, ({ on }: { on: boolean }) => this.buildText.setVisible(on));
-    eventBus.on(GameEvent.TraderOpen, ({ name }: { name: string }) => this.openShop(name));
-    eventBus.on(GameEvent.TraderClose, () => this.closeShop());
+    on<{ text: string }>(GameEvent.Toast, ({ text }) => this.toast(text));
+    on<{ text: string }>(GameEvent.Prompt, ({ text }) => this.promptText.setText(text));
+    on<{ on: boolean }>(GameEvent.BuildModeChanged, ({ on: enabled }) => this.buildText.setVisible(enabled));
+    on<{ name: string }>(GameEvent.TraderOpen, ({ name }) => this.openShop(name));
+    on<void>(GameEvent.TraderClose, () => this.closeShop());
+    this.events.once('shutdown', () => {
+      for (const [event, fn] of listeners) eventBus.off(event, fn);
+    });
 
     // Initial sync: Game's create() emitted its first events before this
     // scene was listening, so pull current state directly.
@@ -115,6 +125,7 @@ export class UIScene extends Phaser.Scene {
     if (!this.game_.dayNight) return;
     const dn = this.game_.dayNight;
     this.dayText.setText(`Day ${dn.day} — ${dn.phase === 'day' ? 'Day' : 'Night'} ${Math.ceil(dn.remaining)}s`);
+    this.mileText.setText(`Mile ${this.game_.milesTraveled.toFixed(1)}`);
     this.trackIcon.setTexture(dn.phase === 'day' ? 'ui-sun' : 'ui-moon');
     this.trackIcon.x = this.trackBg.x + 4 + dn.progress * 62;
     this.trackIcon.y = this.trackBg.y;
@@ -229,6 +240,7 @@ export class UIScene extends Phaser.Scene {
     if (!this.game_.enemies || this.game_.dayNight.phase !== 'night') return;
     const cam = this.game_.cameras.main;
     this.game_.enemies.each((e) => {
+      if (e.kind === 'fish') return; // fish aren't a threat
       const sx = e.x - cam.scrollX;
       if (sx >= -10 && sx <= GAME_WIDTH + 10) return; // on screen
       const edgeX = sx < 0 ? 6 : GAME_WIDTH - 6;
@@ -271,6 +283,15 @@ export class UIScene extends Phaser.Scene {
     panel.add(
       this.add
         .text(0, -H / 2 + 22, this.game_.trader.greeting(), { ...FONT, fontSize: '7px', color: '#b3a686' })
+        .setOrigin(0.5)
+    );
+    panel.add(
+      this.add
+        .text(0, -H / 2 + 32, `★ ${this.game_.trader.personality.specialty}`, {
+          ...FONT,
+          fontSize: '7px',
+          color: '#e8bf5e'
+        })
         .setOrigin(0.5)
     );
 

@@ -109,7 +109,7 @@ export class RaftManager {
    * The hull is locked to the current's speed — no speeding up or slowing
    * down — unless a mast + sail rig is constructed.
    */
-  update(dt: number, steerX: number, steerY: number): void {
+  update(dt: number, steerX: number, steerY: number, currentMult = 1): void {
     if (this.hasSailRig) {
       this.speedMult = Phaser.Math.Clamp(
         this.speedMult + steerX * dt * 0.9,
@@ -119,7 +119,7 @@ export class RaftManager {
     } else {
       this.speedMult = 1;
     }
-    const targetVx = RaftConfig.currentSpeed * this.speedMult;
+    const targetVx = RaftConfig.currentSpeed * this.speedMult * currentMult;
     this.vx += (targetVx - this.vx) * Math.min(1, dt * 1.5);
 
     // Vertical steering from the wheel.
@@ -159,6 +159,7 @@ export class RaftManager {
 
   canPlaceAt(gx: number, gy: number, hasWood: boolean): boolean {
     if (!hasWood) return false;
+    if (this.grid.count >= RaftConfig.maxTiles) return false;
     if (!this.grid.canPlace(gx, gy)) return false;
     // Must not overlap land.
     const c = this.cellCenter(gx, gy);
@@ -178,6 +179,36 @@ export class RaftManager {
     this.rebuildSprites();
     this.onChanged?.();
     return true;
+  }
+
+  /** Repairs a damaged tile to full. Returns false when nothing to repair. */
+  repairTile(gx: number, gy: number): boolean {
+    if (!this.grid.repairTile(gx, gy)) return false;
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
+  /** Upgrades a plain tile to reinforced planks. */
+  upgradeTile(gx: number, gy: number): boolean {
+    if (!this.grid.upgradeTile(gx, gy, RaftConfig.strongTileHealth)) return false;
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
+  /**
+   * Auto-fits a bought/crafted structure onto the ship: first legal cell.
+   * Returns the cell key, or null when there's no room.
+   */
+  autoPlaceStructure(defId: string): string | null {
+    for (const t of this.grid.all()) {
+      if (this.canPlaceStructureAt(defId, t.x, t.y)) {
+        this.placeStructure(defId, t.x, t.y);
+        return cellKey(t.x, t.y);
+      }
+    }
+    return null;
   }
 
   /** Structure placement: existing raft tile + structure rules (upgrades). */
@@ -283,7 +314,8 @@ export class RaftManager {
     for (const t of this.grid.all()) {
       const holder = this.scene.add.container(t.x * TILE, t.y * TILE);
       const frame = this.damageFrame(t);
-      const img = this.scene.add.image(0, 0, 'raft-tile', frame).setOrigin(0, 0);
+      const texKey = t.level >= 1 ? 'raft-tile-strong' : 'raft-tile';
+      const img = this.scene.add.image(0, 0, texKey, frame).setOrigin(0, 0);
       holder.add(img);
       // Edge trim on exposed sides.
       const edges: Array<[number, number, number]> = [];

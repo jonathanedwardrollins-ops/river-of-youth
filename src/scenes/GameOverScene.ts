@@ -13,7 +13,14 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   init(data: RunStats): void {
-    this.stats = data ?? { enemiesKilled: 0, tilesBuilt: 0, itemsCollected: 0, day: 1, cause: 'lost to the river' };
+    this.stats = data ?? {
+      enemiesKilled: 0,
+      tilesBuilt: 0,
+      itemsCollected: 0,
+      day: 1,
+      miles: 0,
+      cause: 'lost to the river'
+    };
   }
 
   create(): void {
@@ -39,6 +46,7 @@ export class GameOverScene extends Phaser.Scene {
 
     const lines = [
       `Day reached ........ ${this.stats.day}`,
+      `Miles traveled ..... ${this.stats.miles}`,
       `Enemies defeated ... ${this.stats.enemiesKilled}`,
       `Raft tiles built ... ${this.stats.tilesBuilt}`,
       `Items collected .... ${this.stats.itemsCollected}`

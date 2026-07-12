@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { TraderConfig } from '../config/BalanceConfig';
+import { TraderConfig, TraderPersonalities, TraderPersonality } from '../config/BalanceConfig';
 import { GAME_WIDTH } from '../config/GameConfig';
 import { ItemRegistry } from '../items/ItemRegistry';
+import { buyPriceFor, stocksItem } from './TradeLogic';
 import { Rng } from '../core/Rng';
 import { eventBus, GameEvent } from '../core/EventBus';
 import type { RiverChunkManager } from '../world/RiverChunkManager';
@@ -18,6 +19,7 @@ export interface TraderStock {
  */
 export class TraderSystem {
   name = 'Wayne';
+  personality: TraderPersonality = TraderPersonalities.Wayne;
   stand?: Phaser.GameObjects.Image;
   sign?: Phaser.GameObjects.Text;
   bubble?: Phaser.GameObjects.Text;
@@ -46,9 +48,10 @@ export class TraderSystem {
   spawnForDay(scrollX: number): void {
     this.despawn();
     this.name = this.rng.pick(TraderConfig.names);
+    this.personality = TraderPersonalities[this.name];
     this.stock = ItemRegistry.all()
-      .filter((d) => d.buyValue !== undefined)
-      .map((d) => ({ itemId: d.id, buyPrice: d.buyValue! }));
+      .filter((d) => stocksItem(this.personality, d))
+      .map((d) => ({ itemId: d.id, buyPrice: buyPriceFor(this.personality, d) }));
 
     const x = scrollX + GAME_WIDTH + this.rng.range(300, 700);
     const side: 'top' | 'bottom' = this.rng.chance(0.5) ? 'top' : 'bottom';
@@ -81,6 +84,9 @@ export class TraderSystem {
   }
 
   despawn(): void {
+    // If the stand vanishes mid-trade (nightfall), close the shop first —
+    // otherwise `open` sticks and swallows every E press afterward.
+    if (this.open) this.closeShop();
     this.stand?.destroy();
     this.sign?.destroy();
     this.bubble?.destroy();

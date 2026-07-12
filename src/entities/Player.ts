@@ -78,12 +78,19 @@ export class Player {
       this.sprite.y += raftDy;
     }
 
-    // Movement speed by state.
+    // Movement speed by state. Diagonals are normalized so they aren't faster.
     let speed = PlayerConfig.walkSpeed;
     if (this.state === 'swim') speed = PlayerConfig.swimSpeed;
+    let mx = input.moveX;
+    let my = input.moveY;
+    const mlen = Math.hypot(mx, my);
+    if (mlen > 1) {
+      mx /= mlen;
+      my /= mlen;
+    }
 
-    let nx = this.sprite.x + input.moveX * speed * dt + this.kx * dt;
-    let ny = this.sprite.y + input.moveY * speed * dt + this.ky * dt;
+    let nx = this.sprite.x + mx * speed * dt + this.kx * dt;
+    let ny = this.sprite.y + my * speed * dt + this.ky * dt;
     this.kx *= Math.exp(-8 * dt);
     this.ky *= Math.exp(-8 * dt);
 

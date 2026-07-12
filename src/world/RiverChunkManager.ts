@@ -1,7 +1,16 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
-import { TreeConfig, WorldGenConfig } from '../config/BalanceConfig';
+import { RockConfig, TreeConfig, WorldGenConfig } from '../config/BalanceConfig';
 import { Rng } from '../core/Rng';
+
+/** A mid-river rock: static hazard that grinds hull tiles. */
+export interface RockEntity {
+  sprite: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  /** Scene time (ms) before which this rock can't hit again. */
+  cooldownUntil: number;
+}
 
 /** A standing tree: a real world object that can be chopped for lumber. */
 export interface TreeEntity {
@@ -35,11 +44,29 @@ export class RiverChunkManager {
   private chunks = new Map<number, Phaser.GameObjects.RenderTexture>();
   /** Standing trees per chunk (culled with their chunk). */
   private trees = new Map<number, TreeEntity[]>();
+  /** Mid-river rocks per chunk. */
+  private rocks = new Map<number, RockEntity[]>();
+
+  /** Called when a chunk hides gold beside a rock (scene spawns the pickup). */
+  onGoldSpot?: (x: number, y: number) => void;
 
   constructor(
     private scene: Phaser.Scene,
     public readonly seed: number
   ) {}
+
+  /** Rocks within radius of a point. */
+  rocksNear(x: number, y: number, radius: number): RockEntity[] {
+    const out: RockEntity[] = [];
+    const c0 = Math.floor((x - radius) / CHUNK_W);
+    const c1 = Math.floor((x + radius) / CHUNK_W);
+    for (let i = c0; i <= c1; i++) {
+      for (const r of this.rocks.get(i) ?? []) {
+        if (Phaser.Math.Distance.Between(x, y, r.x, r.y) <= radius) out.push(r);
+      }
+    }
+    return out;
+  }
 
   /** Living trees whose trunk is within radius of a point. */
   treesNear(x: number, y: number, radius: number): TreeEntity[] {
@@ -135,6 +162,8 @@ export class RiverChunkManager {
         this.chunks.delete(i);
         for (const t of this.trees.get(i) ?? []) t.sprite.destroy();
         this.trees.delete(i);
+        for (const r of this.rocks.get(i) ?? []) r.sprite.destroy();
+        this.rocks.delete(i);
       }
     }
   }
@@ -210,6 +239,29 @@ export class RiverChunkManager {
       }
     }
     this.trees.set(index, chunkTrees);
+
+    // Mid-river rocks: hull hazards you steer around. Kept off the first
+    // chunks so a fresh ship gets open water.
+    const chunkRocks: RockEntity[] = [];
+    if (index > 1) {
+      const rockCount = rng.chance(0.55) ? rng.int(1, RockConfig.maxPerChunk) : 0;
+      for (let i = 0; i < rockCount; i++) {
+        const rx = originX + rng.range(30, CHUNK_W - 30);
+        const top = this.bankY(rx, 'top') + 26;
+        const bot = this.bankY(rx, 'bottom') - 26;
+        if (bot - top < 30) continue;
+        const ry = rng.range(top, bot);
+        const sprite = this.scene.add.image(rx, ry, 'rock-water').setDepth(3.5);
+        chunkRocks.push({ sprite, x: rx, y: ry, cooldownUntil: 0 });
+        // Fortune favors the reckless: gold sometimes glints beside a rock.
+        if (rng.chance(WorldGenConfig.goldPerRockChance)) {
+          const gx = rx + rng.range(-16, 16);
+          const gy = ry + rng.pick([-1, 1]) * rng.range(10, 16);
+          this.onGoldSpot?.(gx, gy);
+        }
+      }
+    }
+    this.rocks.set(index, chunkRocks);
     // Waterline reeds + lilypads + water rocks.
     for (let i = 0; i < rng.int(3, 6); i++) {
       const x = rng.range(4, CHUNK_W - 12);
@@ -231,6 +283,8 @@ export class RiverChunkManager {
     this.chunks.clear();
     for (const list of this.trees.values()) for (const t of list) t.sprite.destroy();
     this.trees.clear();
+    for (const list of this.rocks.values()) for (const r of list) r.sprite.destroy();
+    this.rocks.clear();
   }
 }
 

@@ -8,8 +8,8 @@ describe('capacityForTiles', () => {
     expect(capacityForTiles(3)).toBe(3);
     expect(capacityForTiles(6)).toBe(4);
     expect(capacityForTiles(10)).toBe(6);
-    expect(capacityForTiles(16)).toBe(9);
-    expect(capacityForTiles(17)).toBe(10);
+    expect(capacityForTiles(15)).toBe(9);
+    expect(capacityForTiles(16)).toBe(10); // max-size ship
     expect(capacityForTiles(40)).toBe(10);
   });
 });

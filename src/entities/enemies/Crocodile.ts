@@ -95,9 +95,20 @@ export class Crocodile extends EnemyBase {
       this.ctx.player.takeDamage(CFG.damage, this.x, this.y, 'caught by a crocodile');
     }
     this.ctx.onEnemyHitTile(CFG.tileDamage, this.latchedCell.gx, this.latchedCell.gy);
+    // The whole boat rocks: deckhands get hurt and hurled into the river.
+    this.ctx.onBoatShaken(c.x, c.y);
     this.ctx.sfx('croc-strike');
     this.ctx.shake(0.02);
     this.latchedCell = null;
     this.setState('attack');
+  }
+
+  /** Gators flinch hard when struck: extra recoil, and a latch is broken. */
+  takeDamage(amount: number, knockback: number, fromX: number, fromY: number): void {
+    super.takeDamage(amount, knockback * CFG.hitRecoilMult, fromX, fromY);
+    if (!this.dead && this.state === 'target') {
+      this.latchedCell = null;
+      this.setState('recover');
+    }
   }
 }

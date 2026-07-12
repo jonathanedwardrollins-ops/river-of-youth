@@ -2,7 +2,9 @@ import { EnemyBase, EnemyContext } from './EnemyBase';
 import { Piranha } from './Piranha';
 import { Mosquito } from './Mosquito';
 import { Crocodile } from './Crocodile';
-import { EncounterConfig, enemiesForNight } from '../../config/BalanceConfig';
+import { Boar } from './Boar';
+import { Fish } from './Fish';
+import { EncounterConfig, EnemyConfig, enemiesForNight, tierForNight } from '../../config/BalanceConfig';
 import { Rng } from '../../core/Rng';
 import { GAME_WIDTH } from '../../config/GameConfig';
 
@@ -16,6 +18,9 @@ export class EnemyDirector {
   private spawnQueue: Array<{ at: number; kind: 'piranha' | 'mosquito' | 'crocodile' }> = [];
   private nightElapsed = 0;
   private active = false;
+  private currentNight = 1;
+  private fishTimer = 3;
+  private boarTimer = 6;
 
   constructor(
     private ctx: EnemyContext,
@@ -24,6 +29,7 @@ export class EnemyDirector {
 
   startNight(night: number): void {
     this.active = true;
+    this.currentNight = night;
     this.nightElapsed = 0;
     this.spawnQueue = [];
     const { piranhas, mosquitoes, crocodiles: crocs } = enemiesForNight(night);
@@ -48,7 +54,7 @@ export class EnemyDirector {
     this.enemies = [];
   }
 
-  update(dt: number, cameraScrollX: number): void {
+  update(dt: number, cameraScrollX: number, isDay = false): void {
     if (this.active) {
       this.nightElapsed += dt;
       while (
@@ -60,11 +66,41 @@ export class EnemyDirector {
         this.spawn(job.kind, cameraScrollX);
       }
     }
-    for (const e of this.enemies) e.update(dt);
-    this.enemies = this.enemies.filter((e) => {
-      if (e.dead && e.state === 'dead') return false;
-      return !e.dead;
-    });
+    if (isDay) this.updateDaytime(dt, cameraScrollX);
+    for (const e of this.enemies) {
+      e.update(dt);
+      // Cull anything left far behind the camera.
+      if (!e.dead && e.x < cameraScrollX - 150) e.despawn();
+    }
+    this.enemies = this.enemies.filter((e) => !e.dead);
+  }
+
+  /** Daytime wildlife: neutral fish in the water, boars rooting on the banks. */
+  private updateDaytime(dt: number, scrollX: number): void {
+    this.fishTimer -= dt;
+    this.boarTimer -= dt;
+    const fishAlive = this.enemies.filter((e) => e.kind === 'fish' && !e.dead).length;
+    if (this.fishTimer <= 0 && fishAlive < EnemyConfig.fish.maxAlive) {
+      this.fishTimer = EnemyConfig.fish.spawnInterval;
+      const wp = this.ctx.river.randomWaterPoint(this.rng, scrollX + GAME_WIDTH + 20, scrollX + GAME_WIDTH + 120, 14);
+      this.track(new Fish(this.ctx, wp.x, wp.y));
+    }
+    const boarsAlive = this.enemies.filter((e) => e.kind === 'boar' && !e.dead).length;
+    if (this.boarTimer <= 0 && boarsAlive < EnemyConfig.boar.maxAlive) {
+      this.boarTimer = EnemyConfig.boar.spawnInterval;
+      const bp = this.ctx.river.randomBankPoint(this.rng, scrollX + GAME_WIDTH + 40, scrollX + GAME_WIDTH + 200, 20);
+      this.track(new Boar(this.ctx, bp.x, bp.y));
+    }
+  }
+
+  private track(e: EnemyBase): void {
+    const original = e.die.bind(e);
+    e.die = () => {
+      // Neutral fish don't count toward the tally.
+      if (!e.dead && e.kind !== 'fish') this.killed += 1;
+      original();
+    };
+    this.enemies.push(e);
   }
 
   aliveCount(): number {
@@ -85,12 +121,10 @@ export class EnemyDirector {
     if (kind === 'piranha') e = new Piranha(this.ctx, wp.x, wp.y);
     else if (kind === 'mosquito') e = new Mosquito(this.ctx, wp.x, wp.y);
     else e = new Crocodile(this.ctx, wp.x, wp.y);
-    const original = e.die.bind(e);
-    e.die = () => {
-      if (!e.dead) this.killed += 1;
-      original();
-    };
-    this.enemies.push(e);
+    // Later nights breed tougher stock: red-eyed, then purple, then striped.
+    const tier = tierForNight(this.currentNight);
+    e.applyTier(tier.healthMult, tier.tint);
+    this.track(e);
   }
 
   destroy(): void {

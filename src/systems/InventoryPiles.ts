@@ -59,6 +59,8 @@ export class InventoryPiles {
   private redraw(): void {
     for (const s of this.sprites) s.destroy();
     this.sprites = [];
+    // The scene may already be shutting down (game over race).
+    if (!this.raft.container.scene) return;
     for (const [slot, key] of this.assignments) {
       const stack = this.inventory.slots[slot];
       if (!stack) continue;

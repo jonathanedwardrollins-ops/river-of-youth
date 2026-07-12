@@ -9,6 +9,8 @@ import { ItemRegistry } from '../items/ItemRegistry';
 export interface SlotStack {
   itemId: string;
   qty: number;
+  /** Remaining uses for wear-based tools (hatchet). Undefined = fresh. */
+  durability?: number;
 }
 
 export interface InventorySnapshot {

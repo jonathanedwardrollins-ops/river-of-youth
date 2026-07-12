@@ -13,6 +13,8 @@ export interface Pickup {
   baitUntil: number;
   /** Not collectable before this time — lets dropped items leave your hands. */
   graceUntil: number;
+  /** Anchored pickups (gold on rocks) neither drift nor age out. */
+  anchored: boolean;
   bobSeed: number;
   dead: boolean;
 }
@@ -29,7 +31,13 @@ export class PickupManager {
     private river: RiverChunkManager
   ) {}
 
-  spawn(itemId: string, x: number, y: number, qty = 1, opts: { bait?: boolean } = {}): Pickup {
+  spawn(
+    itemId: string,
+    x: number,
+    y: number,
+    qty = 1,
+    opts: { bait?: boolean; anchored?: boolean } = {}
+  ): Pickup {
     const def = ItemRegistry.get(itemId);
     const floating = this.river.isWater(x, y);
     const sprite = this.scene.add.image(x, y, def.worldSprite).setDepth(4.5);
@@ -41,6 +49,7 @@ export class PickupManager {
       age: 0,
       baitUntil: opts.bait ? this.scene.time.now + 6000 : 0,
       graceUntil: 0,
+      anchored: opts.anchored ?? false,
       bobSeed: Math.random() * 10,
       dead: false
     };
@@ -63,13 +72,13 @@ export class PickupManager {
     });
   }
 
-  update(dt: number, scrollX: number): void {
+  update(dt: number, scrollX: number, currentMult = 1): void {
     const t = this.scene.time.now / 1000;
     for (const p of this.list) {
       if (p.dead) continue;
       p.age += dt;
-      if (p.floating) {
-        p.sprite.x += CurrentConfig.itemDrift * dt;
+      if (p.floating && !p.anchored) {
+        p.sprite.x += CurrentConfig.itemDrift * currentMult * dt;
         p.sprite.y += Math.sin(t * 2 + p.bobSeed) * 2 * dt;
         if (p.age > CurrentConfig.pickupLifetime) {
           this.fadeOut(p);

@@ -13,6 +13,8 @@ export interface EnemyContext {
   /** Visual/audio feedback hooks provided by the scene. */
   onEnemyHitPlayer: (dmg: number, x: number, y: number) => void;
   onEnemyHitTile: (dmg: number, gx: number, gy: number) => void;
+  /** A heavy strike rocked the whole boat (gator bite): scene may toss deckhands. */
+  onBoatShaken: (x: number, y: number) => void;
   onEnemyDied: (enemy: EnemyBase) => void;
   sfx: (name: string) => void;
   shake: (intensity: number) => void;
@@ -31,6 +33,8 @@ export abstract class EnemyBase {
   abstract readonly kind: string;
   protected kx = 0;
   protected ky = 0;
+  /** Tier tint (1 color, or 4 corner colors for the striped tier). */
+  private baseTint: number[] | null = null;
 
   constructor(
     protected ctx: EnemyContext,
@@ -67,6 +71,22 @@ export abstract class EnemyBase {
 
   protected abstract tick(dt: number): void;
 
+  /** Applies (or clears) the night-tier toughness tint and health multiplier. */
+  applyTier(healthMult: number, tint: number[] | null): void {
+    this.health = Math.round(this.health * healthMult);
+    this.baseTint = tint;
+    this.restoreTint();
+  }
+
+  protected restoreTint(): void {
+    if (!this.baseTint) this.sprite.clearTint();
+    else if (this.baseTint.length >= 4) {
+      this.sprite.setTint(this.baseTint[0], this.baseTint[1], this.baseTint[2], this.baseTint[3]);
+    } else {
+      this.sprite.setTint(this.baseTint[0]);
+    }
+  }
+
   takeDamage(amount: number, knockback: number, fromX: number, fromY: number): void {
     if (this.dead) return;
     this.health -= amount;
@@ -74,7 +94,7 @@ export abstract class EnemyBase {
     this.kx += Math.cos(ang) * knockback;
     this.ky += Math.sin(ang) * knockback;
     this.sprite.setTintFill(0xffffff);
-    this.ctx.scene.time.delayedCall(70, () => !this.dead && this.sprite.clearTint());
+    this.ctx.scene.time.delayedCall(70, () => !this.dead && this.restoreTint());
     this.ctx.sfx('enemy-hit');
     if (this.health <= 0) this.die();
   }

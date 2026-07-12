@@ -14,7 +14,7 @@ export interface StructureDef {
   /** Interaction hook id ('none' for decorative). */
   interaction: 'none' | 'storage' | 'steer' | 'fire';
   /** Automated ability run by the scene. */
-  ability?: 'bolt-shot' | 'cannon-shot' | 'wind-boost';
+  ability?: 'bolt-shot' | 'cannon-shot' | 'wind-boost' | 'light';
   /** May only be placed on a cell already holding this structure (upgrades). */
   placeOn?: string;
   implemented: boolean;
@@ -77,6 +77,16 @@ export const StructureDefs: Record<string, StructureDef> = {
     collides: true,
     interaction: 'none',
     ability: 'bolt-shot',
+    implemented: true
+  },
+  lantern: {
+    id: 'lantern',
+    name: 'Lantern',
+    sprite: 'structure-lantern',
+    maxHealth: 6,
+    collides: false,
+    interaction: 'none',
+    ability: 'light',
     implemented: true
   }
 };

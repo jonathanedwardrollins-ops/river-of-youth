@@ -46,25 +46,35 @@ palette-matched to the reference sheets in `RoY Assets/`.
 - Every ship starts with a **steering wheel**. Walk up to it and press
   **E** to take the helm: W/S steer the ship toward either bank. Step away
   (E again) to walk the deck, swim, or go ashore — the ship sails on
-  without you. Getting hit knocks you off the wheel.
+  without you. Getting hit knocks you off the wheel. E also mans a
+  **cannon or crossbow** you're standing beside (click to fire it).
 - The hull is **locked to the current's pace** — it cannot speed up or
   slow down until you build a **mast** (crafted from 5 wood at a trader)
   and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
   trims your speed from a crawl to nearly double the current.
-- **Lumber is scarce on the water.** Chop riverside trees — 10 whacks
-  with the oar or 3 with a **hatchet** (sold by traders) — or buy wood
-  outright. Each felled tree drops one wood.
-- Days and nights last 60 s each (see the sun/moon track, top-right).
-- One trader appears each day (Wayne, Dwayne, Blaine, Zayne, or Thayne).
-  They sell weapons, materials, and **ship upgrades**: cannons and auto
-  crossbows you place on deck in build mode. Cannons auto-fire at night
-  threats but eat **cannonballs**, which only traders sell. Auto
-  crossbows fire free bolts, slower and lighter.
-- Nights start gentle (a few piranhas) and get progressively meaner —
-  crocodiles join from night 2, and the packs keep growing.
-- Individual tiles have health. Sections cut off from the core tile
-  (marked with a brass ring) detach and drift away with any cargo stored
-  on them. Inventory capacity scales with connected raft size (2–10 slots).
+- **Mid-river rocks gash the hull.** Steer around them — but **gold**
+  glints beside the dangerous ones, and traders pay 12 coins a nugget.
+- **Lumber is scarce on the water** (most goods wash up on the banks).
+  Chop riverside trees — 10 whacks with the oar or 3 with a **hatchet**
+  (sold by traders; wears out after 30 hits) — or buy wood at 3 coins.
+- Days and nights last 60 s each. Rain sometimes sweeps through and
+  quickens the current. Every river mile holds a small coin cache.
+- One trader appears each day, and each brother has a specialty —
+  Blaine is the only arms dealer (cannons, auto crossbows, cannonballs),
+  Zayne pays 1.5× on sales, Dwayne discounts provisions, Thayne cuts
+  hunting-gear prices. **Ship upgrades bolt straight onto the deck** when
+  bought or crafted. Cannons fire cannonballs (or coconuts, at reduced
+  punch); lanterns push back the night and repel mosquitoes.
+- Day wildlife: spear **fish** for food; beware **boars** guarding the
+  banks — they charge, but drop meat.
+- Nights start gentle and get progressively meaner — crocodiles join
+  from night 2, and from night 3 enemies come tougher in visible tiers
+  (red-eyed → purple → striped). A gator bite breaks a plain tile in one
+  chomp and hurls anyone on deck into the river.
+- The ship caps at **16 tiles**. In build mode, click open water to
+  extend, a damaged tile to **repair** (1 wood), or a healthy tile to
+  **reinforce** with iron-strapped planks (2 wood — survives a gator
+  bite). Moving with WASD exits build mode.
 - You lose when your health hits zero or no raft tiles remain.
 
 ## Architecture

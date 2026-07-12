@@ -46,11 +46,11 @@ const defs: ItemDef[] = [
     icon: 'item-wood',
     worldSprite: 'item-wood',
     stackSize: 20,
-    sellValue: 1,
-    buyValue: 2,
+    sellValue: 2,
+    buyValue: 3,
     usable: false,
     throwable: false,
-    description: 'Builds one raft tile.'
+    description: 'Builds or repairs one raft tile.'
   },
   {
     id: 'food',
@@ -242,6 +242,30 @@ const defs: ItemDef[] = [
     throwable: false,
     structureId: 'mountedCrossbow',
     description: 'Place on deck (B). Fires bolts at enemies by itself.'
+  },
+  {
+    id: 'gold',
+    name: 'Gold',
+    icon: 'item-gold',
+    worldSprite: 'item-gold',
+    stackSize: 20,
+    sellValue: 12,
+    usable: false,
+    throwable: false,
+    description: 'A river nugget. Traders pay handsomely.'
+  },
+  {
+    id: 'lantern',
+    name: 'Lantern',
+    icon: 'item-lantern',
+    worldSprite: 'item-lantern',
+    stackSize: 4,
+    sellValue: 5,
+    buyValue: 10,
+    usable: false,
+    throwable: false,
+    structureId: 'lantern',
+    description: 'Place on deck (B). Pushes back the dark; bugs hate it.'
   },
   {
     id: 'mast',

@@ -1,4 +1,22 @@
-import { ItemRegistry } from '../items/ItemRegistry';
+import { ItemDef, ItemRegistry } from '../items/ItemRegistry';
+import { SHIP_ARMS, TraderPersonality } from '../config/BalanceConfig';
+
+/** Does this brother stock the item at all? Ship arms are Blaine-only. */
+export function stocksItem(p: TraderPersonality, def: ItemDef): boolean {
+  if (def.buyValue === undefined) return false;
+  if (SHIP_ARMS.includes(def.id)) return p.armsDealer;
+  return true;
+}
+
+/** Buy price after the brother's personal discounts. */
+export function buyPriceFor(p: TraderPersonality, def: ItemDef): number {
+  return Math.max(1, Math.round((def.buyValue ?? 0) * (p.discounts[def.id] ?? 1)));
+}
+
+/** Coins gained selling one unit to this brother. */
+export function sellGainFor(p: TraderPersonality, def: ItemDef): number {
+  return Math.max(1, Math.round(def.sellValue * p.sellMult));
+}
 
 /** Pure buy/sell transaction helpers — no Phaser, unit-testable. */
 export const Trade = {
@@ -18,10 +36,11 @@ export const Trade = {
   sell(
     inv: { remove(id: string, qty: number): number; countOf(id: string): number },
     coins: number,
-    itemId: string
+    itemId: string,
+    sellMult = 1
   ): number | null {
     if (inv.countOf(itemId) < 1) return null;
     inv.remove(itemId, 1);
-    return coins + ItemRegistry.get(itemId).sellValue;
+    return coins + Math.max(1, Math.round(ItemRegistry.get(itemId).sellValue * sellMult));
   }
 };

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { EnemyBase, EnemyContext } from './EnemyBase';
-import { EnemyConfig } from '../../config/BalanceConfig';
+import { EnemyConfig, LanternConfig } from '../../config/BalanceConfig';
 
 const CFG = EnemyConfig.mosquito;
 
@@ -39,6 +39,20 @@ export class Mosquito extends EnemyBase {
         const ang = Math.atan2(player.y - this.y, player.x - this.x);
         this.sprite.x += (Math.cos(ang) * CFG.speed + jx * 0.4) * dt;
         this.sprite.y += (Math.sin(ang) * CFG.speed + jy * 0.4) * dt;
+        // Bugs hate lantern light: shy away from lit decks.
+        for (const inst of this.ctx.raft.structures.all()) {
+          if (inst.def.ability !== 'light') continue;
+          const [lgx, lgy] = inst.cellKey.split(',').map(Number);
+          const lc = this.ctx.raft.cellCenter(lgx, lgy);
+          const ld = Phaser.Math.Distance.Between(this.x, this.y, lc.x, lc.y);
+          const shy = LanternConfig.radius * LanternConfig.mosquitoShyRadius;
+          if (ld < shy && ld > 0.01) {
+            const away = Math.atan2(this.y - lc.y, this.x - lc.x);
+            const push = CFG.speed * 1.4 * (1 - ld / shy);
+            this.sprite.x += Math.cos(away) * push * dt;
+            this.sprite.y += Math.sin(away) * push * dt;
+          }
+        }
         this.sprite.setFlipX(Math.cos(ang) < 0);
         const d = Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y);
         if (d < 8 && this.biteTimer <= 0) {

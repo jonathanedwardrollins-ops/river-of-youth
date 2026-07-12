@@ -261,6 +261,48 @@ const MOSQUITO_B = [
   '..........'
 ];
 
+const BOAR_A = [
+  '................',
+  '....kkkkkkkk....',
+  '..kkhhhhhhhhkk..',
+  '.khhHhhhhhhhhhk.',
+  '.khhhhhhhhhhkek.',
+  '.khhhhhhhhhhhhk.',
+  '..khhhhhhhhhhkt.',
+  '...khhk..khhk...',
+  '...kkk...kkk....',
+  '................'
+];
+const BOAR_B = [
+  '................',
+  '....kkkkkkkk....',
+  '..kkhhhhhhhhkk..',
+  '.khhHhhhhhhhhhk.',
+  '.khhhhhhhhhhkek.',
+  '.khhhhhhhhhhhhk.',
+  '..khhhhhhhhhhkt.',
+  '..khhk....khhk..',
+  '..kkk.....kkk...',
+  '................'
+];
+
+const FISH_A = [
+  '..........',
+  '...kkkkk..',
+  '.kkyyyyyk.',
+  'kyyyyyyek.',
+  '.kkyyyyyk.',
+  '...kkkkk..'
+];
+const FISH_B = [
+  '..........',
+  '...kkkkk..',
+  '.kyyyyyyk.',
+  'kkyyyyyek.',
+  '.kyyyyyyk.',
+  '...kkkkk..'
+];
+
 const CROC_SWIM_A = [
   '................................',
   '....GG..GG..GG..................',
@@ -499,6 +541,30 @@ const ITEM_MAPS: Record<string, string[]> = {
     '..........',
     '..........'
   ],
+  'item-gold': [
+    '..........',
+    '...kkk....',
+    '..kOOok...',
+    '.kOOOOok..',
+    '.koOOoook.',
+    '..kooook..',
+    '...kkkk...',
+    '..........',
+    '..........',
+    '..........'
+  ],
+  'item-lantern': [
+    '...kkk....',
+    '....R.....',
+    '...kkk....',
+    '..khhhk...',
+    '..khhhk...',
+    '..khhhk...',
+    '...kkk....',
+    '..........',
+    '..........',
+    '..........'
+  ],
   'item-mast': [
     '....mm....',
     '.RRRmmRRR.',
@@ -628,6 +694,8 @@ export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   addMapSheet(scene, 'piranha', [PIRANHA_A, PIRANHA_B, PIRANHA_BITE], { ...CREATURE_PAL, t: C.toothWhite });
   addMapSheet(scene, 'mosquito', [MOSQUITO_A, MOSQUITO_B], CREATURE_PAL);
   addMapSheet(scene, 'croc', [CROC_SWIM_A, CROC_SWIM_B, CROC_BITE], CREATURE_PAL);
+  addMapSheet(scene, 'boar', [BOAR_A, BOAR_B], { ...CREATURE_PAL, h: C.hat, H: C.hatHi, t: C.toothWhite });
+  addMapSheet(scene, 'fish', [FISH_A, FISH_B], CREATURE_PAL);
 
   // Trader
   makeTraderStand(scene);
@@ -740,6 +808,21 @@ function makeStructures(scene: Phaser.Scene): void {
     ctx.fillStyle = C.outline;
     ctx.fillRect(14, 4, 1, 3);
     scene.textures.addCanvas('structure-cannon', c);
+  }
+  // Lantern: short post with a warm-lit lamp box.
+  {
+    const [c, ctx] = makeCanvas(9, 12);
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(3, 0, 3, 1);
+    ctx.fillRect(2, 1, 5, 5);
+    ctx.fillStyle = C.fireHi;
+    ctx.fillRect(3, 2, 3, 3);
+    ctx.fillStyle = C.fire;
+    ctx.fillRect(4, 3, 1, 1);
+    ctx.fillStyle = C.woodDark;
+    ctx.fillRect(4, 6, 1, 4);
+    ctx.fillRect(2, 10, 5, 2);
+    scene.textures.addCanvas('structure-lantern', c);
   }
   // Auto crossbow: bow arms on a swivel base.
   {
@@ -887,6 +970,45 @@ function makeRaftTiles(scene: Phaser.Scene): void {
   const tex = scene.textures.addCanvas('raft-tile', canvas);
   if (tex) for (let i = 0; i < 4; i++) tex.add(i, 0, i * 16, 0, 16, 16);
 
+  // Reinforced planks: darker timber with iron strapping, same damage frames.
+  const [sc2, sctx2] = makeCanvas(16 * 4, 16);
+  for (let state = 0; state < 4; state++) {
+    const ox = state * 16;
+    sctx2.fillStyle = C.wood;
+    sctx2.fillRect(ox, 0, 16, 16);
+    for (let p = 0; p < 4; p++) {
+      const y = p * 4;
+      sctx2.fillStyle = C.woodDark;
+      sctx2.fillRect(ox, y, 16, 1);
+      sctx2.fillStyle = p % 2 === 0 ? C.woodMid : C.wood;
+      sctx2.fillRect(ox, y + 1, 16, 2);
+    }
+    // Iron straps down both edges
+    sctx2.fillStyle = C.metalDark;
+    sctx2.fillRect(ox + 1, 0, 2, 16);
+    sctx2.fillRect(ox + 13, 0, 2, 16);
+    sctx2.fillStyle = C.metal;
+    for (let y = 2; y < 16; y += 5) {
+      sctx2.fillRect(ox + 1, y, 2, 1);
+      sctx2.fillRect(ox + 13, y, 2, 1);
+    }
+    sctx2.fillStyle = C.outline;
+    if (state >= 1) {
+      sctx2.fillRect(ox + 5, 3, 1, 3);
+      sctx2.fillRect(ox + 10, 9, 1, 3);
+    }
+    if (state >= 2) {
+      sctx2.fillRect(ox + 7, 5, 2, 2);
+      sctx2.fillRect(ox + 4, 11, 3, 1);
+    }
+    if (state >= 3) {
+      sctx2.fillRect(ox + 6, 8, 4, 3);
+      sctx2.fillRect(ox + 11, 2, 2, 2);
+    }
+  }
+  const tex2 = scene.textures.addCanvas('raft-tile-strong', sc2);
+  if (tex2) for (let i = 0; i < 4; i++) tex2.add(i, 0, i * 16, 0, 16, 16);
+
   // Edge trim (drawn on sides with no neighbor): dark lashed border.
   const [ec, ectx] = makeCanvas(16, 3);
   ectx.fillStyle = C.woodDark;
@@ -1023,6 +1145,24 @@ function makeDoodads(scene: Phaser.Scene, rng: Rng): void {
     ctx.fillRect(4, 2, 3, 1);
     scene.textures.addCanvas('lilypad', c);
   }
+  // Mid-river rock: stone crown with a foam collar (hull hazard).
+  {
+    const [c, ctx] = makeCanvas(18, 14);
+    ctx.fillStyle = C.foamDim;
+    ctx.fillRect(1, 9, 16, 3);
+    ctx.fillStyle = C.foam;
+    for (let x = 1; x < 17; x += 2) ctx.fillRect(x, 9, 1, 1);
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(3, 3, 12, 7);
+    ctx.fillRect(5, 2, 8, 1);
+    ctx.fillStyle = C.stoneDark;
+    ctx.fillRect(4, 3, 10, 6);
+    ctx.fillStyle = C.stone;
+    ctx.fillRect(5, 3, 8, 4);
+    ctx.fillStyle = C.stoneLight;
+    ctx.fillRect(6, 3, 4, 2);
+    scene.textures.addCanvas('rock-water', c);
+  }
   // Driftwood
   {
     const [c, ctx] = makeCanvas(18, 7);
@@ -1052,6 +1192,34 @@ function makeParticlesAndFx(scene: Phaser.Scene): void {
   px('p-blood', C.mouthRed, 2);
   px('p-white', '#ffffff', 1);
   px('p-buzz', C.wing, 1);
+
+  // Rain streak
+  {
+    const [c, ctx] = makeCanvas(1, 5);
+    ctx.fillStyle = C.foamDim;
+    ctx.fillRect(0, 0, 1, 5);
+    scene.textures.addCanvas('p-rain', c);
+  }
+
+  // Lantern light: stepped radial alpha, erased out of the night overlay.
+  {
+    const size = 120;
+    const [c, ctx] = makeCanvas(size, size);
+    const cx = size / 2;
+    const steps: Array<[number, number]> = [
+      [52, 0.35],
+      [42, 0.6],
+      [30, 0.85],
+      [18, 1]
+    ];
+    for (const [r, a] of steps) {
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      ctx.beginPath();
+      ctx.arc(cx, cx, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    scene.textures.addCanvas('light-glow', c);
+  }
 
   // Oar swing arc (quarter arc, will be rotated toward aim)
   const [c, ctx] = makeCanvas(24, 24);
