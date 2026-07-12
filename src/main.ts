@@ -23,7 +23,9 @@ const game = new Phaser.Game({
   fps: backgroundMode ? { forceSetTimeOut: true, target: 30 } : undefined,
   scale: {
     mode: Phaser.Scale.NONE,
-    autoCenter: Phaser.Scale.CENTER_BOTH
+    // Centering is handled by #game-container's flexbox (Phaser's own
+    // auto-center mismeasures when zoom is driven manually).
+    autoCenter: Phaser.Scale.NO_CENTER
   },
   scene: [BootScene, PreloadScene, MenuScene, GameScene, UIScene, PauseScene, GameOverScene]
 });

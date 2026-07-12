@@ -24,6 +24,9 @@
       #game-container canvas {
         image-rendering: pixelated;
         image-rendering: crisp-edges;
+        /* Phaser sets width/height inline from the zoom; kill stray margins
+           so flexbox centering is exact. */
+        margin: 0 !important;
       }
     </style>
   </head>

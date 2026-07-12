@@ -11,6 +11,8 @@ export interface Pickup {
   age: number;
   /** While set (scene time ms), piranhas treat this pickup as bait. */
   baitUntil: number;
+  /** Not collectable before this time — lets dropped items leave your hands. */
+  graceUntil: number;
   bobSeed: number;
   dead: boolean;
 }
@@ -38,6 +40,7 @@ export class PickupManager {
       floating,
       age: 0,
       baitUntil: opts.bait ? this.scene.time.now + 6000 : 0,
+      graceUntil: 0,
       bobSeed: Math.random() * 10,
       dead: false
     };
@@ -48,6 +51,7 @@ export class PickupManager {
   /** Tumble a dropped stack off the raft into the water. */
   spawnDropped(itemId: string, x: number, y: number, qty: number): void {
     const p = this.spawn(itemId, x, y, qty);
+    p.graceUntil = this.scene.time.now + 2500;
     this.scene.tweens.add({
       targets: p.sprite,
       y: y + 10 + Math.random() * 8,
@@ -91,10 +95,11 @@ export class PickupManager {
     });
   }
 
-  /** First pickup overlapping a point, or null. */
+  /** First collectable pickup overlapping a point, or null. */
   collectAt(x: number, y: number, radius: number): Pickup | null {
+    const now = this.scene.time.now;
     for (const p of this.list) {
-      if (p.dead) continue;
+      if (p.dead || p.graceUntil > now) continue;
       if (Phaser.Math.Distance.Between(x, y, p.sprite.x, p.sprite.y) < radius) {
         return p;
       }
