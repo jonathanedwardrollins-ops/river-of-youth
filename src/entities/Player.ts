@@ -27,6 +27,10 @@ export class Player {
   invuln = 0;
   dead = false;
   facing: 'up' | 'down' | 'left' | 'right' = 'down';
+  /** Difficulty scaling on incoming damage (easy mode halves it). */
+  damageTakenMult = 1;
+  /** Dev-mode cheat: treat water as solid ground. */
+  walkOnWater = false;
   /** Armor effects (set via applyArmor). */
   private armorReduction = 0;
   private armorSpeedMult = 1;
@@ -124,7 +128,7 @@ export class Player {
   private updateState(): void {
     const { x, y } = this.sprite;
     if (this.raft.isOnRaft(x, y)) this.state = 'raft';
-    else if (this.river.isLand(x, y)) this.state = 'land';
+    else if (this.river.isLand(x, y) || this.walkOnWater) this.state = 'land';
     else this.state = 'swim';
   }
 
@@ -168,7 +172,8 @@ export class Player {
 
   takeDamage(amount: number, fromX: number, fromY: number, cause: string): void {
     if (this.dead || this.invuln > 0) return;
-    // A good shirt takes some of the bite out (never below 1).
+    // Difficulty scaling, then armor padding (never below 1).
+    amount = Math.max(1, Math.round(amount * this.damageTakenMult));
     if (this.armorReduction > 0) {
       amount = Math.max(1, Math.round(amount * (1 - this.armorReduction)));
     }

@@ -479,6 +479,18 @@ const ITEM_MAPS: Record<string, string[]> = {
     '..........',
     '..........'
   ],
+  'item-oar': [
+    '.......mm.',
+    '......mm..',
+    '.....mm...',
+    '....mm....',
+    '...mm.....',
+    '..lll.....',
+    '.lllll....',
+    '.lllll....',
+    '..lll.....',
+    '..........'
+  ],
   'item-sword': [
     '.......ss.',
     '......sss.',
@@ -1271,6 +1283,30 @@ function makeDoodads(scene: Phaser.Scene, rng: Rng): void {
     ctx.fillRect(4, 2, 3, 1);
     scene.textures.addCanvas('lilypad', c);
   }
+  // Rapids: churning white water ringing each rock (2-frame shimmer).
+  {
+    const frames = 2;
+    const w = 26,
+      h = 18;
+    const [c, ctx] = makeCanvas(w * frames, h);
+    for (let f = 0; f < frames; f++) {
+      const ox = f * w;
+      const cx = w / 2,
+        cy = h / 2;
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2;
+        // Alternate dashes per frame so the ring appears to churn.
+        if ((i + f) % 2 === 0) continue;
+        const rx = 10 + ((i * 7) % 3);
+        const ry = 6 + ((i * 5) % 2);
+        ctx.fillStyle = i % 3 === 0 ? C.foam : C.foamDim;
+        ctx.fillRect(Math.round(ox + cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), 2, 1);
+      }
+    }
+    const tex = scene.textures.addCanvas('rapids', c);
+    if (tex) for (let i = 0; i < frames; i++) tex.add(i, 0, i * w, 0, w, h);
+  }
+
   // Mid-river rock: stone crown with a foam collar (hull hazard).
   {
     const [c, ctx] = makeCanvas(18, 14);

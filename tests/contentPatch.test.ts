@@ -175,11 +175,11 @@ describe('ore, armor and rock hazards', () => {
     expect(armorUpgradePrice(2)).toBe(20);
   });
 
-  it('a rock touch destroys a plain tile but a reinforced plank survives one', async () => {
+  it('rocks grind but never one-shot; the suction is gentle', async () => {
     const { RockConfig } = await import('../src/config/BalanceConfig');
-    expect(RockConfig.tileDamage).toBeGreaterThanOrEqual(RaftConfig.tileMaxHealth);
-    expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.strongTileHealth);
+    expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.tileMaxHealth);
     expect(RockConfig.suctionStrength).toBeGreaterThan(0);
+    expect(RockConfig.suctionStrength).toBeLessThanOrEqual(20);
   });
 
   it('arrows pierce; food does not', () => {
@@ -215,14 +215,52 @@ describe('bounties and the unlosable lantern', () => {
     expect(s.at('0,0')?.def.id).toBe('lantern');
   });
 
-  it('first gun is affordable: milestone + a modest night covers the crossbow', async () => {
-    const { MilestoneConfig, BountyConfig } = await import('../src/config/BalanceConfig');
+  it('first gun is affordable: surviving night 1 + bounties covers the crossbow', async () => {
+    const { NightSurvivalConfig, BountyConfig } = await import('../src/config/BalanceConfig');
     const { stockFor } = await import('../src/systems/TradeLogic');
     const { TraderPersonalities, StartingLoadout } = await import('../src/config/BalanceConfig');
     const xbow = stockFor(TraderPersonalities.Blaine).find((e) => e.key === 'autoxbow')!;
-    // Two days of caches + one gentle night's bounties + starting purse.
-    const twoDays = 2 * MilestoneConfig.rewardCoins * 1.7;
-    const night1 = 2 * BountyConfig.coins.piranha + BountyConfig.coins.mosquito;
-    expect(StartingLoadout.coins + twoDays + night1).toBeGreaterThanOrEqual(xbow.price);
+    // Starting purse + night-1 survival pay + a gentle night's bounties.
+    const nightPay = NightSurvivalConfig.baseCoins;
+    const bounties = 2 * BountyConfig.coins.piranha + BountyConfig.coins.mosquito;
+    expect(StartingLoadout.coins + nightPay + bounties).toBeGreaterThanOrEqual(xbow.price);
+  });
+
+  it('night survival pays and scales; mile caches pay nothing', async () => {
+    const { NightSurvivalConfig, MilestoneConfig } = await import('../src/config/BalanceConfig');
+    expect(NightSurvivalConfig.baseCoins).toBeGreaterThan(0);
+    expect(NightSurvivalConfig.coinsPerNight).toBeGreaterThan(0);
+    expect('rewardCoins' in MilestoneConfig).toBe(false);
+  });
+
+  it('difficulty: easy halves counts and damage; hard is baseline', async () => {
+    const { DifficultyConfig } = await import('../src/config/BalanceConfig');
+    expect(DifficultyConfig.easy.enemyCount).toBe(0.5);
+    expect(DifficultyConfig.easy.playerDamage).toBe(0.5);
+    expect(DifficultyConfig.easy.tileDamage).toBe(0.5);
+    expect(DifficultyConfig.hard.enemyCount).toBe(1);
+  });
+
+  it('rocks damage rather than destroy; wheel and lantern are unlosable', async () => {
+    const { RockConfig } = await import('../src/config/BalanceConfig');
+    const { StructureDefs } = await import('../src/raft/StructureManager');
+    expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.tileMaxHealth);
+    expect(StructureDefs.steeringWheel.indestructible).toBe(true);
+    expect(StructureDefs.lantern.indestructible).toBe(true);
+  });
+
+  it('boars start day 2 and give trading posts a wide berth', () => {
+    expect(EnemyConfig.boar.fromDay).toBe(2);
+    expect(EnemyConfig.boar.traderAvoidRadius).toBeGreaterThan(100);
+  });
+
+  it('hostiles have drop tables; drop weights are sane', async () => {
+    const { DropConfig } = await import('../src/config/BalanceConfig');
+    for (const kind of ['piranha', 'mosquito', 'crocodile', 'snake']) {
+      const d = DropConfig[kind];
+      expect(d.chance).toBeGreaterThan(0);
+      expect(d.chance).toBeLessThanOrEqual(1);
+      expect(d.table.length).toBeGreaterThan(0);
+    }
   });
 });

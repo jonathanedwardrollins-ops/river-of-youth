@@ -6,9 +6,16 @@ import { C } from '../gfx/Palette';
 /** Main menu: Play / Controls / Audio toggle over an animated river vista. */
 export class MenuScene extends Phaser.Scene {
   private controlsPanel?: Phaser.GameObjects.Container;
+  private settingsPanel?: Phaser.GameObjects.Container;
 
   constructor() {
     super('Menu');
+  }
+
+  private startGame(difficulty: 'easy' | 'hard'): void {
+    AudioManager.instance.play('click');
+    this.registry.set('difficulty', difficulty);
+    this.scene.start('Game');
   }
 
   create(): void {
@@ -70,21 +77,25 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.tweens.add({ targets: title, y: 50, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
 
-    this.makeButton(GAME_WIDTH / 2, 150, 'PLAY', () => {
+    // PLAY reveals the difficulty choice: Easy (~half the pain) or Hard.
+    const playBtn = this.makeButton(GAME_WIDTH / 2, 150, 'PLAY', () => {
       AudioManager.instance.unlock();
       AudioManager.instance.play('click');
-      this.scene.start('Game');
+      playBtn.setVisible(false);
+      const easy = this.makeButton(GAME_WIDTH / 2 - 46, 150, 'EASY', () => this.startGame('easy'));
+      const hard = this.makeButton(GAME_WIDTH / 2 + 46, 150, 'HARD', () => this.startGame('hard'));
+      easy.setStyle({ backgroundColor: '#4d6a2e' });
+      hard.setStyle({ backgroundColor: '#7a3a2e' });
     });
     this.makeButton(GAME_WIDTH / 2, 178, 'CONTROLS', () => {
       AudioManager.instance.unlock();
       AudioManager.instance.play('click');
       this.toggleControls();
     });
-    const audioBtn = this.makeButton(GAME_WIDTH / 2, 206, this.audioLabel(), () => {
+    this.makeButton(GAME_WIDTH / 2, 206, 'SETTINGS', () => {
       AudioManager.instance.unlock();
-      const muted = AudioManager.instance.toggleMute();
-      audioBtn.setText(this.audioLabel());
-      if (!muted) AudioManager.instance.play('click');
+      AudioManager.instance.play('click');
+      this.toggleSettings();
     });
 
     this.add
@@ -98,6 +109,66 @@ export class MenuScene extends Phaser.Scene {
 
   private audioLabel(): string {
     return AudioManager.instance.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+  }
+
+  private devLabel(): string {
+    return this.registry.get('devMode') ? 'DEVELOPER MODE: ON' : 'DEVELOPER MODE: OFF';
+  }
+
+  private toggleSettings(): void {
+    if (this.settingsPanel) {
+      this.settingsPanel.destroy();
+      this.settingsPanel = undefined;
+      return;
+    }
+    this.controlsPanel?.destroy();
+    this.controlsPanel = undefined;
+    const panel = this.add.container(GAME_WIDTH / 2, 120).setDepth(10);
+    this.settingsPanel = panel;
+    const bg = this.add
+      .rectangle(0, 0, 250, 110, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.96)
+      .setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(C.outline).color);
+    panel.add(bg);
+    panel.add(
+      this.add.text(0, -42, 'SETTINGS', { fontFamily: 'monospace', fontSize: '11px', color: '#d8cdae' }).setOrigin(0.5)
+    );
+    const mkRow = (y: number, label: string, cb: (btn: Phaser.GameObjects.Text) => void) => {
+      const t = this.add
+        .text(0, y, label, {
+          fontFamily: 'monospace',
+          fontSize: '9px',
+          color: '#d8cdae',
+          backgroundColor: '#6e5636',
+          padding: { x: 6, y: 3 }
+        })
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true });
+      t.on('pointerdown', () => cb(t));
+      panel.add(t);
+      return t;
+    };
+    mkRow(-16, this.audioLabel(), (btn) => {
+      AudioManager.instance.toggleMute();
+      btn.setText(this.audioLabel());
+      if (!AudioManager.instance.muted) AudioManager.instance.play('click');
+    });
+    mkRow(8, this.devLabel(), (btn) => {
+      this.registry.set('devMode', !this.registry.get('devMode'));
+      btn.setText(this.devLabel());
+      AudioManager.instance.play('click');
+    });
+    panel.add(
+      this.add
+        .text(0, 34, 'Dev mode: F3 in-game for item spawner,\nphase skip, weather, waves, water-walking', {
+          fontFamily: 'monospace',
+          fontSize: '7px',
+          color: '#b3a686',
+          align: 'center'
+        })
+        .setOrigin(0.5)
+    );
+    bg.setInteractive();
+    bg.on('pointerdown', () => this.toggleSettings());
   }
 
   private makeButton(x: number, y: number, label: string, onClick: () => void): Phaser.GameObjects.Text {

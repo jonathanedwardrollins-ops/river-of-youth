@@ -20,21 +20,32 @@ export class EnemyDirector {
   private nightElapsed = 0;
   private active = false;
   private currentNight = 1;
+  private currentDay = 1;
   private fishTimer = 3;
   private boarTimer = 6;
   private snakeTimer = 9;
+  /** Difficulty multiplier on nightly spawn counts (easy mode halves them). */
+  countMult = 1;
 
   constructor(
     private ctx: EnemyContext,
     private rng: Rng
   ) {}
 
+  setDay(day: number): void {
+    this.currentDay = day;
+  }
+
   startNight(night: number): void {
     this.active = true;
     this.currentNight = night;
     this.nightElapsed = 0;
     this.spawnQueue = [];
-    const { piranhas, mosquitoes, crocodiles: crocs } = enemiesForNight(night);
+    const counts = enemiesForNight(night);
+    const scale = (n: number) => Math.max(n > 0 ? 1 : 0, Math.round(n * this.countMult));
+    const piranhas = scale(counts.piranhas);
+    const mosquitoes = scale(counts.mosquitoes);
+    const crocs = scale(counts.crocodiles);
     // Piranhas arrive early in loose groups, mosquitoes trickle in,
     // the crocodile(s) show up later for the finale.
     for (let i = 0; i < piranhas; i++) {
@@ -52,6 +63,12 @@ export class EnemyDirector {
   endNight(): void {
     this.active = false;
     this.spawnQueue = [];
+    for (const e of this.enemies) e.despawn();
+    this.enemies = [];
+  }
+
+  /** Dev tool: fade out everything currently alive without ending the night. */
+  clearAll(): void {
     for (const e of this.enemies) e.despawn();
     this.enemies = [];
   }
@@ -87,11 +104,15 @@ export class EnemyDirector {
       const wp = this.ctx.river.randomWaterPoint(this.rng, scrollX + GAME_WIDTH + 20, scrollX + GAME_WIDTH + 120, 14);
       this.track(new Fish(this.ctx, wp.x, wp.y));
     }
+    // Boars sit out day 1, and never root around near a trading post.
     const boarsAlive = this.enemies.filter((e) => e.kind === 'boar' && !e.dead).length;
-    if (this.boarTimer <= 0 && boarsAlive < EnemyConfig.boar.maxAlive) {
+    if (this.boarTimer <= 0 && boarsAlive < EnemyConfig.boar.maxAlive && this.currentDay >= EnemyConfig.boar.fromDay) {
       this.boarTimer = EnemyConfig.boar.spawnInterval;
       const bp = this.ctx.river.randomBankPoint(this.rng, scrollX + GAME_WIDTH + 40, scrollX + GAME_WIDTH + 200, 20);
-      this.track(new Boar(this.ctx, bp.x, bp.y));
+      const trader = this.ctx.traderPos();
+      const nearTrader =
+        trader && Math.hypot(bp.x - trader.x, bp.y - trader.y) < EnemyConfig.boar.traderAvoidRadius;
+      if (!nearTrader) this.track(new Boar(this.ctx, bp.x, bp.y));
     }
     // Snakes coil up beside trees ahead, guarding the timber.
     this.snakeTimer -= dt;

@@ -6,6 +6,8 @@ import { Rng } from '../core/Rng';
 /** A mid-river rock: static hazard that grinds hull tiles. */
 export interface RockEntity {
   sprite: Phaser.GameObjects.Image;
+  /** Churning white-water ring animated around the stone. */
+  rapids: Phaser.GameObjects.Sprite;
   x: number;
   y: number;
   /** Scene time (ms) before which this rock can't hit again. */
@@ -162,7 +164,10 @@ export class RiverChunkManager {
         this.chunks.delete(i);
         for (const t of this.trees.get(i) ?? []) t.sprite.destroy();
         this.trees.delete(i);
-        for (const r of this.rocks.get(i) ?? []) r.sprite.destroy();
+        for (const r of this.rocks.get(i) ?? []) {
+          r.sprite.destroy();
+          r.rapids.destroy();
+        }
         this.rocks.delete(i);
       }
     }
@@ -251,8 +256,10 @@ export class RiverChunkManager {
         const bot = this.bankY(rx, 'bottom') - 26;
         if (bot - top < 30) continue;
         const ry = rng.range(top, bot);
+        const rapids = this.scene.add.sprite(rx, ry + 2, 'rapids').setDepth(3.4).setAlpha(0.9);
+        rapids.play('rapids-churn');
         const sprite = this.scene.add.image(rx, ry, 'rock-water').setDepth(3.5);
-        chunkRocks.push({ sprite, x: rx, y: ry, cooldownUntil: 0 });
+        chunkRocks.push({ sprite, rapids, x: rx, y: ry, cooldownUntil: 0 });
         this.onRockSpawned?.(rx, ry);
       }
     }
@@ -278,7 +285,11 @@ export class RiverChunkManager {
     this.chunks.clear();
     for (const list of this.trees.values()) for (const t of list) t.sprite.destroy();
     this.trees.clear();
-    for (const list of this.rocks.values()) for (const r of list) r.sprite.destroy();
+    for (const list of this.rocks.values())
+      for (const r of list) {
+        r.sprite.destroy();
+        r.rapids.destroy();
+      }
     this.rocks.clear();
   }
 }

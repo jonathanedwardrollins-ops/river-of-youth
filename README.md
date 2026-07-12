@@ -46,27 +46,34 @@ palette-matched to the reference sheets in `RoY Assets/`.
 - Every ship starts with a **steering wheel**. Walk up to it and press
   **E** to take the helm: W/S steer the ship toward either bank. Step away
   (E again) to walk the deck, swim, or go ashore — the ship sails on
-  without you. Getting hit knocks you off the wheel. E also mans a
-  **cannon or crossbow** you're standing beside (click to fire it).
+  without you. Getting hit knocks you off the wheel. Deck guns need no
+  gunner — cannons and crossbows **fire on their own** at night threats.
 - The hull is **locked to the current's pace** — it cannot speed up or
   slow down until you build a **mast** (crafted from 5 wood at a trader)
   and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
   trims your speed from a crawl to nearly double the current.
-- **Mid-river rocks are the river's teeth.** The current quickens as you
-  near one and drags the hull toward the stone — steer wide *early*.
-  A touch shatters a plain tile; a **reinforced plank survives one graze**.
+- **Pick your poison at the menu**: PLAY offers **Easy** (half the enemy
+  counts, half the damage to you and your hull) or **Hard** (the real
+  river). SETTINGS holds the audio toggle and **Developer Mode** — with
+  it on, F3 opens a dev panel in-game (item spawner, day/night skip,
+  weather toggle, enemy waves, water-walking).
+- **Mid-river rocks churn with rapids.** The white water quickens your
+  approach and tugs the hull toward the stone — steer wide *early*. A
+  graze splinters planks (4 damage) but never deletes one outright.
   **Ore shimmers** beside half the rocks: an anonymous glint until your
   **lantern light** falls on it, revealing copper (4c), silver (8c) or —
-  from night 3 — rare gold (12c). The lantern is never lost once aboard:
-  it shrugs off damage and hops to a surviving plank if its tile breaks.
-- **Slain hostiles drop bounties** — piranhas and mosquitoes 1c, boars
-  and snakes 1c, crocodiles 5c, +1c for tier-tinted stock. Fighting the
-  night is how you afford the guns.
+  from night 3 — rare gold (12c). The lantern and the steering wheel are
+  never lost once aboard: both shrug off damage and hop to a surviving
+  plank if their tile breaks.
+- **Surviving a night pays at dawn** (8c + 2c per night survived), and
+  **slain hostiles drop bounties** (piranhas/mosquitoes/boars/snakes 1c,
+  crocodiles 5c, +1c for tier-tinted stock) plus occasional **loot drops**
+  (food, cloth, arrows, wood). Fighting the night funds the guns.
 - **Lumber is scarce on the water** (most goods wash up on the banks).
   Chop riverside trees — 10 whacks with the oar or 3 with a **hatchet**
   (5c, wears out after 50 hits; they stack 5 to a slot) — or buy wood at 3c.
 - Days and nights last 60 s each. Rain sometimes sweeps through and
-  quickens the current. Every river mile holds a 6-coin expedition cache.
+  quickens the current. Mile markers track your expedition's progress.
 - **Two merchant brothers switch off daily.** Thayne the *outfitter*
   (odd days, armor stand by his stall) sells the sword, bow, arrow
   bundles (5 for 3c, 10 for 5c) and upgradeable **armor** — hat (+1 max

@@ -34,6 +34,7 @@ export class UIScene extends Phaser.Scene {
   private oarSlot!: { bg: Phaser.GameObjects.Rectangle; icon: Phaser.GameObjects.Image };
   private toastY = 60;
   private shopPanel?: Phaser.GameObjects.Container;
+  private devPanel?: Phaser.GameObjects.Container;
   private warnGfx!: Phaser.GameObjects.Graphics;
 
   constructor() {
@@ -45,8 +46,12 @@ export class UIScene extends Phaser.Scene {
     this.hearts = [];
     this.hotbar = [];
     this.shopPanel = undefined;
+    this.devPanel = undefined;
 
     this.game_ = this.scene.get('Game') as GameScene;
+
+    // Developer panel (menu settings gate it; F3 toggles it in-game).
+    this.input.keyboard!.on('keydown-F3', () => this.toggleDevPanel());
 
     // Hearts (top-left) — room for armor-boosted max health.
     for (let i = 0; i < 13; i++) {
@@ -154,15 +159,13 @@ export class UIScene extends Phaser.Scene {
     const x0 = (GAME_WIDTH - total) / 2;
     const y = GAME_HEIGHT - 16;
 
-    // Oar slot
+    // Oar slot (its own icon — never a placeholder)
     const obg = this.add
       .rectangle(x0, y, 20, 20, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
       .setOrigin(0, 0.5)
       .setStrokeStyle(1, 0xe8bf5e)
       .setInteractive();
-    const oicon = this.add.image(x0 + 10, y, 'item-spear').setScale(1);
-    oicon.setTexture('proj-spear');
-    oicon.setRotation(-Math.PI / 4);
+    const oicon = this.add.image(x0 + 10, y, 'item-oar');
     this.add.text(x0 + 2, y - 10, 'Q', { ...FONT, fontSize: '7px', color: PAPER }).setDepth(1);
     obg.on('pointerdown', () => eventBus.emit(GameEvent.HotbarSelected, { slot: -1 }));
     this.oarSlot = { bg: obg, icon: oicon };
@@ -407,5 +410,73 @@ export class UIScene extends Phaser.Scene {
   private closeShop(): void {
     this.shopPanel?.destroy();
     this.shopPanel = undefined;
+  }
+
+  // ------------------------------------------------------------ dev panel
+
+  private toggleDevPanel(): void {
+    if (!this.game_.devMode) return;
+    if (this.devPanel) {
+      this.devPanel.destroy();
+      this.devPanel = undefined;
+      return;
+    }
+    const W = 320;
+    const H = 190;
+    const panel = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20).setDepth(40);
+    this.devPanel = panel;
+    panel.add(
+      this.add
+        .rectangle(0, 0, W, H, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.97)
+        .setStrokeStyle(2, 0x7cfc00)
+    );
+    panel.add(
+      this.add
+        .text(0, -H / 2 + 9, 'DEVELOPER TOOLS (F3)', { ...FONT, fontSize: '9px', color: '#7cfc00' })
+        .setOrigin(0.5)
+    );
+
+    const gs = this.game_;
+    const actions: Array<[string, () => void]> = [
+      ['Skip day/night', () => gs.devSkipPhase()],
+      ['Toggle weather', () => gs.devToggleWeather()],
+      ['Spawn enemy wave', () => gs.devSpawnWave()],
+      ['Clear enemies', () => gs.devClearEnemies()],
+      ['Walk on water', () => gs.devToggleWalkOnWater()],
+      ['+25 coins', () => gs.devAddCoins(25)],
+      ['Boss fight (not built yet)', () => eventBus.emit(GameEvent.Toast, { text: 'The Fountain guardian is still a rumor…' })]
+    ];
+    actions.forEach(([label, fn], i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const btn = this.add
+        .text(-W / 2 + 12 + col * 155, -H / 2 + 24 + row * 16, `[${label}]`, {
+          ...FONT,
+          fontSize: '8px',
+          color: '#90ff70'
+        })
+        .setInteractive({ useHandCursor: true });
+      btn.on('pointerdown', fn);
+      panel.add(btn);
+    });
+
+    // Item spawner: click an icon for +5 of it.
+    panel.add(
+      this.add.text(-W / 2 + 12, -H / 2 + 96, 'ADD ITEMS (+5 each click)', { ...FONT, fontSize: '8px', color: PAPER })
+    );
+    ItemRegistry.all().forEach((def, i) => {
+      const col = i % 12;
+      const row = Math.floor(i / 12);
+      const icon = this.add
+        .image(-W / 2 + 20 + col * 24, -H / 2 + 116 + row * 24, def.icon)
+        .setInteractive({ useHandCursor: true });
+      icon.on('pointerdown', () => gs.devAddItem(def.id, 5));
+      panel.add(icon);
+      panel.add(
+        this.add
+          .rectangle(-W / 2 + 20 + col * 24, -H / 2 + 116 + row * 24, 22, 22)
+          .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.uiPaperDark).color, 0.4)
+      );
+    });
   }
 }

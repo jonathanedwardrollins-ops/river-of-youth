@@ -13,9 +13,11 @@ export interface EnemyContext {
   /** Visual/audio feedback hooks provided by the scene. */
   onEnemyHitPlayer: (dmg: number, x: number, y: number) => void;
   onEnemyHitTile: (dmg: number, gx: number, gy: number) => void;
-  /** A heavy strike rocked the whole boat (gator bite): scene may toss deckhands. */
+  /** A heavy strike rocked the whole boat (gator bite): scene reacts (FX). */
   onBoatShaken: (x: number, y: number) => void;
   onEnemyDied: (enemy: EnemyBase) => void;
+  /** Today's trading post, if one stands (wildlife keeps its distance). */
+  traderPos: () => { x: number; y: number } | null;
   sfx: (name: string) => void;
   shake: (intensity: number) => void;
 }

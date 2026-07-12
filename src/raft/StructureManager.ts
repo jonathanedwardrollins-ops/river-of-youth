@@ -39,6 +39,9 @@ export const StructureDefs: Record<string, StructureDef> = {
     maxHealth: 10,
     collides: false,
     interaction: 'steer',
+    // The helm can never be lost: damage passes through, and it hops to a
+    // surviving plank when its own tile goes down.
+    indestructible: true,
     implemented: true
   },
   mast: {

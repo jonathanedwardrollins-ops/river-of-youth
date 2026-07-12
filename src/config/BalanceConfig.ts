@@ -111,11 +111,8 @@ export const CurrentConfig = {
 };
 
 export const RockConfig = {
-  /**
-   * A rock touch destroys a plain tile outright (10 HP), but a reinforced
-   * plank (16 HP) survives one graze — plating is the counter-play.
-   */
-  tileDamage: 12,
+  /** Rocks damage planks rather than destroying them (repeated grinding still sinks tiles). */
+  tileDamage: 4,
   /** Seconds between hits from the same rock (prevents chain-shredding). */
   hitCooldown: 1.2,
   /** Vertical shove away from the rock (px/s). */
@@ -128,9 +125,9 @@ export const RockConfig = {
    * Treacherous water around each rock: the current quickens on approach
    * and drags the ship toward the stone. Skilled helmsmen steer wide early.
    */
-  suctionRadius: 62,
+  suctionRadius: 52,
   /** Peak pull toward the rock center (px/s^2 at zero distance). */
-  suctionStrength: 34,
+  suctionStrength: 16,
   /** Extra downstream push when a rock lies just ahead (px/s^2). */
   approachBoost: 16,
   /** How far ahead the approach boost is felt (px). */
@@ -152,9 +149,13 @@ export const OreConfig = {
 
 export const MilestoneConfig = {
   /** World pixels per river mile (~68 s of drift). */
-  pxPerMile: 1500,
-  /** Coins found "cached by earlier expeditions" at each mile marker. */
-  rewardCoins: 6
+  pxPerMile: 1500
+};
+
+/** Coins awarded at dawn for living through the night. */
+export const NightSurvivalConfig = {
+  baseCoins: 8,
+  coinsPerNight: 2
 };
 
 /** Coins dropped by slain hostiles — fighting the night pays for the guns. */
@@ -169,6 +170,54 @@ export const BountyConfig = {
   } as Record<string, number>,
   /** Extra coins from tier-tinted (red/purple/striped) enemies. */
   tierBonus: 1
+};
+
+/** Chance-based item drops from slain hostiles (on top of coin bounties). */
+export const DropConfig: Record<string, { chance: number; table: Array<{ itemId: string; qty: number; weight: number }> }> = {
+  piranha: {
+    chance: 0.3,
+    table: [
+      { itemId: 'food', qty: 1, weight: 0.7 },
+      { itemId: 'arrow', qty: 2, weight: 0.3 }
+    ]
+  },
+  mosquito: {
+    chance: 0.2,
+    table: [
+      { itemId: 'cloth', qty: 1, weight: 0.6 },
+      { itemId: 'arrow', qty: 1, weight: 0.4 }
+    ]
+  },
+  crocodile: {
+    chance: 0.9,
+    table: [
+      { itemId: 'food', qty: 2, weight: 0.4 },
+      { itemId: 'cloth', qty: 2, weight: 0.3 },
+      { itemId: 'wood', qty: 2, weight: 0.3 }
+    ]
+  },
+  snake: {
+    chance: 0.35,
+    table: [
+      { itemId: 'food', qty: 1, weight: 0.5 },
+      { itemId: 'cloth', qty: 1, weight: 0.5 }
+    ]
+  }
+};
+
+/** Difficulty modes chosen at the main menu. Hard is the baseline tuning. */
+export interface DifficultyMults {
+  /** Multiplier on nightly enemy counts. */
+  enemyCount: number;
+  /** Multiplier on damage the player takes. */
+  playerDamage: number;
+  /** Multiplier on damage raft tiles take (enemies and rocks). */
+  tileDamage: number;
+}
+
+export const DifficultyConfig: Record<'easy' | 'hard', DifficultyMults> = {
+  easy: { enemyCount: 0.5, playerDamage: 0.5, tileDamage: 0.5 },
+  hard: { enemyCount: 1, playerDamage: 1, tileDamage: 1 }
 };
 
 export const WeatherConfig = {
@@ -211,8 +260,6 @@ export const EnemyConfig = {
     damage: 3,
     /** One bite breaks a base tile outright (reinforced planks survive one). */
     tileDamage: 10,
-    /** Damage to a deckhand thrown overboard when the boat is shaken. */
-    shakeDamage: 1,
     biteCooldown: 2.2,
     /** Short telegraph before the bite lands. */
     latchSeconds: 0.5,
@@ -220,7 +267,7 @@ export const EnemyConfig = {
     retreatSeconds: 3.5,
     retreatSpeed: 38,
     /** Knockback multiplier when the gator itself is struck (recoil). */
-    hitRecoilMult: 2.2
+    hitRecoilMult: 1.3
   },
   boar: {
     health: 6,
@@ -231,13 +278,17 @@ export const EnemyConfig = {
     damage: 2,
     aggroRadius: 55,
     /** Short breather — boars stay on task once they've marked you. */
-    chargeCooldown: 0.9,
+    chargeCooldown: 0.6,
     /** Food dropped when felled. */
     foodDrop: 2,
     /** Max alive at once. */
     maxAlive: 2,
     /** Seconds between spawn attempts during the day. */
-    spawnInterval: 16
+    spawnInterval: 16,
+    /** No boars on day 1 — let new expeditions find their feet. */
+    fromDay: 2,
+    /** Boars keep clear of trading posts (px). */
+    traderAvoidRadius: 150
   },
   snake: {
     health: 2,

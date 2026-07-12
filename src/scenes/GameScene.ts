@@ -4,8 +4,12 @@ import {
   ArmorConfig,
   BountyConfig,
   DayNightConfig,
+  DifficultyConfig,
+  DifficultyMults,
+  DropConfig,
   EnemyConfig,
   MilestoneConfig,
+  NightSurvivalConfig,
   OreConfig,
   PlayerConfig,
   RaftConfig,
@@ -78,8 +82,10 @@ export class GameScene extends Phaser.Scene {
   worldTimeScale = 1;
   /** True while the player mans the steering wheel (E to engage/release). */
   atWheel = false;
-  /** Cell key of a manned cannon/crossbow, or null. */
-  atTurret: string | null = null;
+  /** Difficulty multipliers chosen at the menu (easy halves the pain). */
+  difficulty: DifficultyMults = DifficultyConfig.hard;
+  /** Developer mode (toggled in menu settings; F3 opens the dev panel). */
+  devMode = false;
   private gameEnded = false;
   private itemsCollected = 0;
   private pickupSpawnTimer = 0;
@@ -120,12 +126,13 @@ export class GameScene extends Phaser.Scene {
     this.coins = StartingLoadout.coins;
 
     const seed = this.registry.get('seed') as number;
+    this.difficulty = DifficultyConfig[(this.registry.get('difficulty') as 'easy' | 'hard') ?? 'hard'];
+    this.devMode = (this.registry.get('devMode') as boolean) ?? false;
     this.rng = new Rng(seed ^ 0xabcdef);
     this.river = new RiverChunkManager(this, seed);
     // Ore sometimes shimmers beside the dangerous rocks.
     this.river.onRockSpawned = (x, y) => this.maybeSeedOre(x, y);
     this.dayNight = new DayNightSystem();
-    this.atTurret = null;
     this.raining = false;
     this.rainIn = -1;
     this.rainEmitter = undefined;
@@ -174,13 +181,15 @@ export class GameScene extends Phaser.Scene {
       river: this.river,
       onEnemyHitPlayer: (dmg, x, y) => this.damageNumber(x, y, dmg, '#d85a4a'),
       onEnemyHitTile: (dmg, gx, gy) => {
-        this.raft.damageCell(gx, gy, dmg);
+        const scaled = Math.max(1, Math.round(dmg * this.difficulty.tileDamage));
+        this.raft.damageCell(gx, gy, scaled);
         const c = this.raft.cellCenter(gx, gy);
         this.woodParticles(c.x, c.y, 4);
-        this.damageNumber(c.x, c.y, dmg, '#e8bf5e');
+        this.damageNumber(c.x, c.y, scaled, '#e8bf5e');
         this.sfx('wood-crack');
       },
       onBoatShaken: (x, y) => this.onBoatShaken(x, y),
+      traderPos: () => (this.trader.stand ? { x: this.trader.stand.x, y: this.trader.stand.y } : null),
       onEnemyDied: (e) => {
         // Felled wildlife leaves meat behind.
         if (e.kind === 'fish') this.pickups.spawn('food', e.x, e.y, EnemyConfig.fish.foodDrop);
@@ -193,11 +202,25 @@ export class GameScene extends Phaser.Scene {
           this.pickupText(e.x, e.y - 8, `+${bounty}c`);
           this.sfx('coin');
         }
+        // Random loot on top of the coins.
+        const drop = DropConfig[e.kind];
+        if (drop && this.rng.chance(drop.chance)) {
+          let roll = this.rng.next() * drop.table.reduce((s, t) => s + t.weight, 0);
+          for (const t of drop.table) {
+            roll -= t.weight;
+            if (roll <= 0) {
+              this.pickups.spawn(t.itemId, e.x + this.rng.range(-4, 4), e.y + this.rng.range(-4, 4), t.qty);
+              break;
+            }
+          }
+        }
       },
       sfx: (n) => this.sfx(n),
       shake: (i) => this.cameras.main.shake(180, i)
     };
     this.enemies = new EnemyDirector(ctx, new Rng(seed ^ 0x5eed));
+    this.enemies.countMult = this.difficulty.enemyCount;
+    this.player.damageTakenMult = this.difficulty.playerDamage;
 
     this.projectiles = new ProjectileManager(this, this.enemies, {
       onHitEnemy: (e, dmg, x, y) => this.damageNumber(x, y, dmg, '#ffffff'),
@@ -259,13 +282,10 @@ export class GameScene extends Phaser.Scene {
     eventBus.on(GameEvent.PlayerDied, ({ cause }: { cause: string }) => {
       this.lastDeathCause = cause;
     });
-    // A solid hit knocks the helmsman off the wheel (or gun).
+    // A solid hit knocks the helmsman off the wheel.
     this.lastHp = this.player.health;
     eventBus.on(GameEvent.PlayerHealthChanged, ({ health }: { health: number }) => {
-      if (health < this.lastHp) {
-        this.atWheel = false;
-        this.atTurret = null;
-      }
+      if (health < this.lastHp) this.atWheel = false;
       this.lastHp = health;
     });
 
@@ -339,7 +359,6 @@ export class GameScene extends Phaser.Scene {
       if (pointer.leftButtonDown()) {
         const wp = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
         if (this.buildMode) this.tryPlaceTile(wp.x, wp.y);
-        else if (this.atTurret) this.fireMannedTurret(wp.x, wp.y);
         else this.combat.attack(wp.x, wp.y);
       }
     });
@@ -383,10 +402,17 @@ export class GameScene extends Phaser.Scene {
       } else {
         this.sfx('day');
         this.enemies.endNight();
+        this.enemies.setDay(day);
         this.trader.spawnForDay(day, this.cameras.main.scrollX);
         this.scheduleRain();
+        // Dawn pay: you lived through the night.
+        const survived = day - 1;
+        const reward = NightSurvivalConfig.baseCoins + NightSurvivalConfig.coinsPerNight * (survived - 1);
+        this.coins += reward;
+        eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+        this.sfx('coin');
         eventBus.emit(GameEvent.DayStarted, { day });
-        eventBus.emit(GameEvent.Toast, { text: `Day ${day} — the river carries you on.` });
+        eventBus.emit(GameEvent.Toast, { text: `Survived night ${survived}! +${reward} coins — Day ${day} dawns.` });
       }
     };
   }
@@ -410,9 +436,7 @@ export class GameScene extends Phaser.Scene {
 
     // Helm: steering happens only while the player mans the wheel (E).
     const wheelPos = this.raft.wheelCenter();
-    if (!wheelPos) this.atWheel = false; // wheel destroyed or detached
-    // A manned turret must still exist on the ship.
-    if (this.atTurret && !this.raft.structures.at(this.atTurret)) this.atTurret = null;
+    if (!wheelPos) this.atWheel = false; // wheel adrift with a lost ship
     const steering = this.atWheel && !this.player.dead;
     const prevRaftX = this.raft.x;
     const prevRaftY = this.raft.y;
@@ -422,15 +446,8 @@ export class GameScene extends Phaser.Scene {
 
     const pointer = this.input.activePointer;
     const aim = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
-    // Pinned to the wheel or a manned gun; otherwise free.
-    let pinPos: { x: number; y: number } | null = null;
-    if (steering) pinPos = wheelPos;
-    else if (this.atTurret && !this.player.dead) {
-      const [tgx, tgy] = this.atTurret.split(',').map(Number);
-      pinPos = this.raft.cellCenter(tgx, tgy);
-    }
     const wasState = this.player.state;
-    this.player.update(dt, { moveX, moveY, aimX: aim.x, aimY: aim.y }, raftDx, raftDy, pinPos);
+    this.player.update(dt, { moveX, moveY, aimX: aim.x, aimY: aim.y }, raftDx, raftDy, steering ? wheelPos : null);
     this.updateAutoDefenses(dt);
     this.updateRocks(dt);
     this.updateMilestones();
@@ -439,10 +456,9 @@ export class GameScene extends Phaser.Scene {
       this.sfx('splash');
     }
 
-    // Held mouse button keeps attacking / keeps a manned gun firing.
+    // Held mouse button keeps attacking.
     if (pointer.leftButtonDown() && !this.buildMode && !this.trader.open) {
-      if (this.atTurret) this.fireMannedTurret(aim.x, aim.y);
-      else this.combat.attack(aim.x, aim.y);
+      this.combat.attack(aim.x, aim.y);
     }
 
     this.combat.update(dt);
@@ -660,37 +676,22 @@ export class GameScene extends Phaser.Scene {
       this.openTrader();
       return;
     }
-    // Release the wheel or a manned gun.
-    if (this.atWheel || this.atTurret) {
+    // Release the wheel.
+    if (this.atWheel) {
       this.atWheel = false;
-      this.atTurret = null;
       this.sfx('click');
       return;
     }
-    // Man the nearest station: wheel or gun, whichever is closer.
+    // Take the wheel.
     const wheel = this.raft.wheelCenter();
-    const wheelDist =
-      wheel && this.player.state === 'raft'
-        ? Phaser.Math.Distance.Between(this.player.x, this.player.y, wheel.x, wheel.y)
-        : Infinity;
-    const turretCell = this.nearbyTurretCell();
-    let turretDist = Infinity;
-    if (turretCell) {
-      const [tgx, tgy] = turretCell.split(',').map(Number);
-      const tc = this.raft.cellCenter(tgx, tgy);
-      turretDist = Phaser.Math.Distance.Between(this.player.x, this.player.y, tc.x, tc.y);
-    }
-    if (wheelDist < RaftConfig.wheelReach && wheelDist <= turretDist) {
+    if (
+      wheel &&
+      this.player.state === 'raft' &&
+      Phaser.Math.Distance.Between(this.player.x, this.player.y, wheel.x, wheel.y) < RaftConfig.wheelReach
+    ) {
       this.atWheel = true;
       this.setBuildMode(false);
       this.sfx('click');
-      return;
-    }
-    if (turretCell) {
-      this.atTurret = turretCell;
-      this.setBuildMode(false);
-      this.sfx('click');
-      eventBus.emit(GameEvent.Toast, { text: 'Manning the gun — aim with the mouse' });
       return;
     }
     // Eat selected food.
@@ -921,10 +922,6 @@ export class GameScene extends Phaser.Scene {
       Phaser.Math.Distance.Between(this.player.x, this.player.y, wheel.x, wheel.y) < RaftConfig.wheelReach
     ) {
       text = 'E — take the wheel';
-    } else if (this.atTurret) {
-      text = 'Click — fire · E — step away';
-    } else if (this.nearbyTurretCell()) {
-      text = 'E — man the gun';
     } else if (this.buildMode) {
       text = 'Build: click water to extend · damaged tile to repair · plain tile to reinforce';
     } else {
@@ -968,60 +965,6 @@ export class GameScene extends Phaser.Scene {
     return false;
   }
 
-  /** A manned cannon/crossbow within reach of the player, if any. */
-  private nearbyTurretCell(): string | null {
-    if (this.player.state !== 'raft') return null;
-    for (const inst of this.raft.structures.all()) {
-      if (inst.def.ability !== 'cannon-shot' && inst.def.ability !== 'bolt-shot') continue;
-      const [gx, gy] = inst.cellKey.split(',').map(Number);
-      const c = this.raft.cellCenter(gx, gy);
-      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, c.x, c.y) < RaftConfig.wheelReach) {
-        return inst.cellKey;
-      }
-    }
-    return null;
-  }
-
-  /** Manual turret fire: quicker and harder-hitting than the automatics. */
-  private fireMannedTurret(aimX: number, aimY: number): void {
-    if (!this.atTurret) return;
-    const inst = this.raft.structures.at(this.atTurret);
-    if (!inst || inst.cooldown > 0) return;
-    const [gx, gy] = this.atTurret.split(',').map(Number);
-    const origin = this.raft.cellCenter(gx, gy);
-    const isCannon = inst.def.ability === 'cannon-shot';
-    let dmg: number;
-    let texture: string;
-    if (isCannon) {
-      const ammo = this.takeCannonAmmo();
-      if (!ammo) {
-        eventBus.emit(GameEvent.Toast, { text: 'No cannonballs (coconuts work in a pinch)' });
-        this.sfx('empty');
-        inst.cooldown = 0.4;
-        return;
-      }
-      dmg = ammo === 'cannonball' ? 12 : 8;
-      texture = ammo === 'cannonball' ? 'item-cannonball' : 'item-coconut';
-    } else {
-      dmg = 5;
-      texture = 'proj-bolt';
-    }
-    let angle = Math.atan2(aimY - origin.y, aimX - origin.x);
-    angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-    this.projectiles.fire(origin.x, origin.y, angle, {
-      kind: 'ranged',
-      damage: dmg,
-      knockback: isCannon ? 170 : 70,
-      cooldown: 0,
-      range: isCannon ? 200 : 160,
-      projectileSpeed: isCannon ? 210 : 250,
-      projectileTexture: texture
-    });
-    inst.cooldown = isCannon ? 2.4 : 1.3;
-    this.sfx(isCannon ? 'croc-strike' : 'shoot');
-    if (isCannon) this.cameras.main.shake(90, 0.005);
-  }
-
   /** Pulls one round for a cannon: real cannonballs first, then coconuts. */
   private takeCannonAmmo(): 'cannonball' | 'coconut' | null {
     if (this.inventory.remove('cannonball', 1) >= 1) return 'cannonball';
@@ -1029,25 +972,13 @@ export class GameScene extends Phaser.Scene {
     return null;
   }
 
-  /** The boat took a rocking blow: deckhands are hurt and flung overboard. */
+  /**
+   * The boat took a rocking blow. Deckhands keep their footing (crocs only
+   * gnaw the hull while you're aboard) — this is feedback, not punishment.
+   */
   private onBoatShaken(fromX: number, fromY: number): void {
-    if (this.player.dead || this.player.state !== 'raft') return;
-    this.atWheel = false;
-    this.atTurret = null;
-    this.player.takeDamage(EnemyConfig.crocodile.shakeDamage, fromX, fromY, 'shaken into the river');
-    // Hurl the player off the deck into open water, away from the bite.
-    const ang = Math.atan2(this.player.y - fromY, this.player.x - fromX);
-    for (let dist = 14; dist <= 70; dist += 8) {
-      const tx = this.player.x + Math.cos(ang) * dist;
-      const ty = this.player.y + Math.sin(ang) * dist;
-      if (this.river.isWater(tx, ty) && !this.raft.isOnRaft(tx, ty)) {
-        this.player.sprite.setPosition(tx, ty);
-        this.splash(tx, ty);
-        this.sfx('splash');
-        eventBus.emit(GameEvent.Toast, { text: 'Thrown overboard!' });
-        return;
-      }
-    }
+    this.splash(fromX, fromY);
+    this.cameras.main.shake(120, 0.006);
   }
 
   /**
@@ -1088,7 +1019,7 @@ export class GameScene extends Phaser.Scene {
       const { gx, gy } = this.raft.worldToCell(rock.x, rock.y);
       if (!this.raft.grid.has(gx, gy)) continue;
       rock.cooldownUntil = now + RockConfig.hitCooldown * 1000;
-      this.raft.damageCell(gx, gy, RockConfig.tileDamage);
+      this.raft.damageCell(gx, gy, Math.max(1, Math.round(RockConfig.tileDamage * this.difficulty.tileDamage)));
       this.woodParticles(rock.x, rock.y - 4, 8);
       this.splash(rock.x, rock.y);
       this.sfx('tile-destroyed');
@@ -1178,12 +1109,7 @@ export class GameScene extends Phaser.Scene {
     if (this.raftCenterX() < this.nextMileAt) return;
     const mile = Math.round((this.nextMileAt - this.startXWorld) / MilestoneConfig.pxPerMile);
     this.nextMileAt += MilestoneConfig.pxPerMile;
-    this.coins += MilestoneConfig.rewardCoins;
-    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
-    eventBus.emit(GameEvent.Toast, {
-      text: `Mile ${mile} — an old expedition cache! +${MilestoneConfig.rewardCoins} coins`
-    });
-    this.sfx('coin');
+    eventBus.emit(GameEvent.Toast, { text: `Mile ${mile} — the river runs on.` });
   }
 
   // ------------------------------------------------------------ weather
@@ -1249,7 +1175,6 @@ export class GameScene extends Phaser.Scene {
       if (inst.def.ability !== 'cannon-shot' && inst.def.ability !== 'bolt-shot') continue;
       inst.cooldown = Math.max(0, inst.cooldown - dt);
       if (inst.cooldown > 0) continue;
-      if (inst.cellKey === this.atTurret) continue; // the player has this one
       const [gx, gy] = inst.cellKey.split(',').map(Number);
       const origin = this.raft.cellCenter(gx, gy);
       const isCannon = inst.def.ability === 'cannon-shot';
@@ -1371,6 +1296,55 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => p.destroy()
       });
     }
+  }
+
+  // ------------------------------------------------------------ dev mode
+
+  /** Dev cheats (enabled from menu settings; driven by the F3 panel in UI). */
+  devAddItem(itemId: string, qty = 5): void {
+    if (!this.devMode) return;
+    const added = this.inventory.add(itemId, qty);
+    eventBus.emit(GameEvent.Toast, { text: added > 0 ? `+${added} ${itemId}` : 'No room' });
+  }
+
+  devSkipPhase(): void {
+    if (!this.devMode) return;
+    this.dayNight.elapsed = this.dayNight.phaseLength;
+  }
+
+  devToggleWeather(): void {
+    if (!this.devMode) return;
+    if (this.raining) {
+      this.rainLeft = 0.01;
+    } else {
+      this.rainIn = 0.01;
+    }
+  }
+
+  devSpawnWave(): void {
+    if (!this.devMode) return;
+    this.enemies.startNight(this.dayNight.day);
+    eventBus.emit(GameEvent.Toast, { text: 'Dev: wave incoming' });
+  }
+
+  devClearEnemies(): void {
+    if (!this.devMode) return;
+    this.enemies.clearAll();
+    eventBus.emit(GameEvent.Toast, { text: 'Dev: enemies cleared' });
+  }
+
+  devToggleWalkOnWater(): void {
+    if (!this.devMode) return;
+    this.player.walkOnWater = !this.player.walkOnWater;
+    eventBus.emit(GameEvent.Toast, {
+      text: this.player.walkOnWater ? 'Dev: walking on water' : 'Dev: swimming like a mortal'
+    });
+  }
+
+  devAddCoins(n: number): void {
+    if (!this.devMode) return;
+    this.coins += n;
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
   }
 
   // ------------------------------------------------------------ debug
