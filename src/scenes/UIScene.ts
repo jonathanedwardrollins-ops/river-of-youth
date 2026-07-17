@@ -36,6 +36,7 @@ export class UIScene extends Phaser.Scene {
   private shopPanel?: Phaser.GameObjects.Container;
   private devPanel?: Phaser.GameObjects.Container;
   private warnGfx!: Phaser.GameObjects.Graphics;
+  private bossBar?: { bg: Phaser.GameObjects.Rectangle; fill: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
 
   constructor() {
     super('UI');
@@ -47,6 +48,7 @@ export class UIScene extends Phaser.Scene {
     this.hotbar = [];
     this.shopPanel = undefined;
     this.devPanel = undefined;
+    this.bossBar = undefined;
 
     this.game_ = this.scene.get('Game') as GameScene;
 
@@ -140,6 +142,44 @@ export class UIScene extends Phaser.Scene {
         : Phaser.Display.Color.HexStringToColor(C.night).color
     );
     this.drawEnemyWarnings();
+    this.updateBossBar();
+  }
+
+  /** Big health bar while the Guardian is up. */
+  private updateBossBar(): void {
+    const boss = this.game_.boss;
+    if (!boss || boss.dead) {
+      if (this.bossBar) {
+        this.bossBar.bg.destroy();
+        this.bossBar.fill.destroy();
+        this.bossBar.label.destroy();
+        this.bossBar = undefined;
+      }
+      return;
+    }
+    if (!this.bossBar) {
+      const bg = this.add
+        .rectangle(GAME_WIDTH / 2, 34, 220, 8, Phaser.Display.Color.HexStringToColor(C.outline).color, 0.9)
+        .setDepth(6);
+      const fill = this.add
+        .rectangle(GAME_WIDTH / 2 - 109, 34, 218, 6, Phaser.Display.Color.HexStringToColor(C.uiRed).color)
+        .setOrigin(0, 0.5)
+        .setDepth(6);
+      const label = this.add
+        .text(GAME_WIDTH / 2, 24, 'THE GUARDIAN OF THE FOUNTAIN', {
+          ...FONT,
+          fontSize: '8px',
+          color: '#d85a4a',
+          stroke: INK,
+          strokeThickness: 2
+        })
+        .setOrigin(0.5)
+        .setDepth(6);
+      this.bossBar = { bg, fill, label };
+    }
+    const frac = Math.max(0, boss.health / boss.maxHealth);
+    this.bossBar.fill.width = 218 * frac;
+    this.bossBar.label.setAlpha(this.game_.boss && this.game_.boss.diving ? 0.5 : 1);
   }
 
   // ------------------------------------------------------------ hearts
@@ -271,7 +311,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private buildShopContents(panel: Phaser.GameObjects.Container, name: string): void {
-    const W = 330;
+    const W = 460;
     const H = 250;
     const ROW = 13;
     const bg = this.add
@@ -301,10 +341,13 @@ export class UIScene extends Phaser.Scene {
     const inv = this.game_.inventory;
     const coins = this.game_.coins;
 
-    // BUY column (today's catalog; armor rows show the next level's price)
+    // BUY: the full catalog in two columns (armor rows price the next level).
     panel.add(this.add.text(-W / 2 + 12, -H / 2 + 40, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
+    const COL_W = 148;
     this.game_.trader.stock.forEach((s, i) => {
-      const y = -H / 2 + 52 + i * ROW;
+      const col = Math.floor(i / 9);
+      const colX = -W / 2 + 12 + col * COL_W;
+      const y = -H / 2 + 52 + (i % 9) * ROW;
       let label = s.label;
       let price = s.price;
       let maxed = false;
@@ -319,9 +362,9 @@ export class UIScene extends Phaser.Scene {
           price = this.game_.armorPrice(slot);
         }
       }
-      panel.add(this.add.image(-W / 2 + 18, y, s.icon).setScale(0.9));
+      panel.add(this.add.image(colX + 6, y, s.icon).setScale(0.9));
       panel.add(
-        this.add.text(-W / 2 + 28, y - 4, maxed ? label : `${label} — ${price}c`, {
+        this.add.text(colX + 16, y - 4, maxed ? label : `${label} — ${price}c`, {
           ...FONT,
           fontSize: '7px',
           color: PAPER
@@ -329,7 +372,7 @@ export class UIScene extends Phaser.Scene {
       );
       const canBuy = !maxed && coins >= price;
       const btn = this.add
-        .text(-W / 2 + 138, y - 5, maxed ? '  —  ' : '[buy]', {
+        .text(colX + 116, y - 5, maxed ? ' — ' : '[buy]', {
           ...FONT,
           fontSize: '8px',
           color: canBuy ? '#90ff70' : '#666'
@@ -339,8 +382,9 @@ export class UIScene extends Phaser.Scene {
       panel.add(btn);
     });
 
-    // SELL column
-    panel.add(this.add.text(30, -H / 2 + 40, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
+    // SELL column (right side)
+    const SELL_X = -W / 2 + 12 + 2 * COL_W;
+    panel.add(this.add.text(SELL_X, -H / 2 + 40, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
     const sellable = inv.slots
       .map((s, idx) => ({ s, idx }))
       .filter((e) => e.s)
@@ -349,22 +393,22 @@ export class UIScene extends Phaser.Scene {
       const stack = entry.s!;
       const def = ItemRegistry.get(stack.itemId);
       const y = -H / 2 + 52 + i * ROW;
-      panel.add(this.add.image(38, y, def.icon).setScale(0.9));
+      panel.add(this.add.image(SELL_X + 6, y, def.icon).setScale(0.9));
       panel.add(
-        this.add.text(48, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
+        this.add.text(SELL_X + 16, y - 4, `${def.name} x${stack.qty} (+${def.sellValue}c)`, {
           ...FONT,
           fontSize: '7px',
           color: PAPER
         })
       );
       const btn = this.add
-        .text(136, y - 5, '[sell]', { ...FONT, fontSize: '8px', color: '#e8bf5e' })
+        .text(SELL_X + 116, y - 5, '[sell]', { ...FONT, fontSize: '8px', color: '#e8bf5e' })
         .setInteractive({ useHandCursor: true });
       btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'sell', itemId: stack.itemId }));
       panel.add(btn);
     });
     if (sellable.length === 0) {
-      panel.add(this.add.text(38, -H / 2 + 52, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
+      panel.add(this.add.text(SELL_X + 6, -H / 2 + 52, 'nothing to sell', { ...FONT, fontSize: '7px', color: '#666' }));
     }
 
     // CRAFT rows (data-driven)
@@ -444,7 +488,8 @@ export class UIScene extends Phaser.Scene {
       ['Clear enemies', () => gs.devClearEnemies()],
       ['Walk on water', () => gs.devToggleWalkOnWater()],
       ['+25 coins', () => gs.devAddCoins(25)],
-      ['Boss fight (not built yet)', () => eventBus.emit(GameEvent.Toast, { text: 'The Fountain guardian is still a rumor…' })]
+      ['+10 miles', () => gs.devSkipMiles(10)],
+      ['Sail to the boss', () => gs.devSkipMiles(10000)]
     ];
     actions.forEach(([label, fn], i) => {
       const col = i % 2;

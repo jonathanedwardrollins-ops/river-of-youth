@@ -7,6 +7,7 @@ import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 import { PauseScene } from './scenes/PauseScene';
 import { GameOverScene } from './scenes/GameOverScene';
+import { VictoryScene } from './scenes/VictoryScene';
 
 // `?bg` keeps the loop ticking in hidden/background tabs (setTimeout instead
 // of requestAnimationFrame) — used for automated testing; not for normal play.
@@ -27,7 +28,7 @@ const game = new Phaser.Game({
     // auto-center mismeasures when zoom is driven manually).
     autoCenter: Phaser.Scale.NO_CENTER
   },
-  scene: [BootScene, PreloadScene, MenuScene, GameScene, UIScene, PauseScene, GameOverScene]
+  scene: [BootScene, PreloadScene, MenuScene, GameScene, UIScene, PauseScene, GameOverScene, VictoryScene]
 });
 
 // Handy for debugging from the console.

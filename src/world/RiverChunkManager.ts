@@ -54,8 +54,17 @@ export class RiverChunkManager {
 
   constructor(
     private scene: Phaser.Scene,
-    public readonly seed: number
+    public readonly seed: number,
+    /** Beyond this world x the river opens into the boss lake. */
+    public readonly lakeStartX: number = Number.POSITIVE_INFINITY
   ) {}
+
+  /** 0 = river, 1 = fully opened lake (blends over the approach chunk). */
+  private lakeFactor(x: number): number {
+    if (!Number.isFinite(this.lakeStartX)) return 0;
+    const t = Phaser.Math.Clamp((x - (this.lakeStartX - CHUNK_W)) / CHUNK_W, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
 
   /** Rocks within radius of a point. */
   rocksNear(x: number, y: number, radius: number): RockEntity[] {
@@ -123,7 +132,12 @@ export class RiverChunkManager {
     const d0 = this.boundaryDepth(j0, side);
     const d1 = this.boundaryDepth(j0 + 1, side);
     const tiles = d0 + (d1 - d0) * smooth;
-    return side === 'top' ? tiles * TILE : GAME_HEIGHT - tiles * TILE;
+    const riverY = side === 'top' ? tiles * TILE : GAME_HEIGHT - tiles * TILE;
+    // The river opens into the boss lake: banks recede to slivers.
+    const lake = this.lakeFactor(x);
+    if (lake <= 0) return riverY;
+    const lakeY = side === 'top' ? 12 : GAME_HEIGHT - 12;
+    return riverY + (lakeY - riverY) * lake;
   }
 
   isLand(x: number, y: number): boolean {
@@ -246,9 +260,10 @@ export class RiverChunkManager {
     this.trees.set(index, chunkTrees);
 
     // Mid-river rocks: hull hazards you steer around. Kept off the first
-    // chunks so a fresh ship gets open water.
+    // chunks so a fresh ship gets open water, and out of the boss lake.
     const chunkRocks: RockEntity[] = [];
-    if (index > 1) {
+    const nearLake = originX + CHUNK_W > this.lakeStartX - CHUNK_W;
+    if (index > 1 && !nearLake) {
       const rockCount = rng.chance(0.55) ? rng.int(1, RockConfig.maxPerChunk) : 0;
       for (let i = 0; i < rockCount; i++) {
         const rx = originX + rng.range(30, CHUNK_W - 30);

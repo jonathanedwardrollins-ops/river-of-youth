@@ -35,6 +35,8 @@ export abstract class EnemyBase {
   abstract readonly kind: string;
   /** True for tier-tinted (tougher) stock — worth a bounty bonus. */
   tiered = false;
+  /** Regular enemies fade when left far behind; bosses do not. */
+  cullable = true;
   protected kx = 0;
   protected ky = 0;
   /** Tier tint (1 color, or 4 corner colors for the striped tier). */

@@ -2,8 +2,10 @@ import Phaser from 'phaser';
 import { DEBUG_KEY, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/GameConfig';
 import {
   ArmorConfig,
+  BossConfig,
   BountyConfig,
   DayNightConfig,
+  DeckGunConfig,
   DifficultyConfig,
   DifficultyMults,
   DropConfig,
@@ -34,6 +36,7 @@ import { PickupManager, Pickup } from '../entities/PickupManager';
 import { EnemyDirector } from '../entities/enemies/EnemyDirector';
 import type { EnemyContext } from '../entities/enemies/EnemyBase';
 import { Piranha } from '../entities/enemies/Piranha';
+import { LochNess } from '../entities/enemies/LochNess';
 import { TraderSystem } from '../systems/TraderSystem';
 import { Trade, armorUpgradePrice } from '../systems/TradeLogic';
 import { RecipeRegistry, canCraft, craft } from '../items/RecipeRegistry';
@@ -86,6 +89,14 @@ export class GameScene extends Phaser.Scene {
   difficulty: DifficultyMults = DifficultyConfig.hard;
   /** Developer mode (toggled in menu settings; F3 opens the dev panel). */
   devMode = false;
+  /** Endless mode: no fountain, the nights just keep climbing. */
+  endless = false;
+  /** Mile-100 boss fight state. */
+  bossState: 'none' | 'active' | 'won' = 'none';
+  boss: LochNess | null = null;
+  private enemyCtx!: EnemyContext;
+  private bossAddsTimer = 0;
+  private lakeStartX = Number.POSITIVE_INFINITY;
   private gameEnded = false;
   private itemsCollected = 0;
   private pickupSpawnTimer = 0;
@@ -128,8 +139,15 @@ export class GameScene extends Phaser.Scene {
     const seed = this.registry.get('seed') as number;
     this.difficulty = DifficultyConfig[(this.registry.get('difficulty') as 'easy' | 'hard') ?? 'hard'];
     this.devMode = (this.registry.get('devMode') as boolean) ?? false;
+    this.endless = (this.registry.get('endless') as boolean) ?? false;
+    this.bossState = 'none';
+    this.boss = null;
     this.rng = new Rng(seed ^ 0xabcdef);
-    this.river = new RiverChunkManager(this, seed);
+    // Adventure mode: the river opens into the Guardian's lake at mile 100.
+    this.lakeStartX = this.endless
+      ? Number.POSITIVE_INFINITY
+      : this.startXWorld + BossConfig.mile * MilestoneConfig.pxPerMile;
+    this.river = new RiverChunkManager(this, seed, this.lakeStartX);
     // Ore sometimes shimmers beside the dangerous rocks.
     this.river.onRockSpawned = (x, y) => this.maybeSeedOre(x, y);
     this.dayNight = new DayNightSystem();
@@ -202,6 +220,8 @@ export class GameScene extends Phaser.Scene {
           this.pickupText(e.x, e.y - 8, `+${bounty}c`);
           this.sfx('coin');
         }
+        // The Guardian's fall ends the expedition in glory.
+        if (e.kind === 'lochness') this.onBossDefeated(e.x, e.y);
         // Random loot on top of the coins.
         const drop = DropConfig[e.kind];
         if (drop && this.rng.chance(drop.chance)) {
@@ -218,8 +238,10 @@ export class GameScene extends Phaser.Scene {
       sfx: (n) => this.sfx(n),
       shake: (i) => this.cameras.main.shake(180, i)
     };
+    this.enemyCtx = ctx;
     this.enemies = new EnemyDirector(ctx, new Rng(seed ^ 0x5eed));
     this.enemies.countMult = this.difficulty.enemyCount;
+    this.enemies.endless = this.endless;
     this.player.damageTakenMult = this.difficulty.playerDamage;
 
     this.projectiles = new ProjectileManager(this, this.enemies, {
@@ -424,7 +446,9 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(0.05, deltaMs / 1000) * this.worldTimeScale;
     if (dt <= 0) return;
 
-    this.dayNight.update(dt);
+    // The clock stops for the Guardian: no dawn until it's settled.
+    if (this.bossState !== 'active') this.dayNight.update(dt);
+    this.updateBoss(dt);
     this.updateRain(dt);
     const currentMult = this.raining ? WeatherConfig.rainCurrentMult : 1;
 
@@ -537,7 +561,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnDriftingPickups(dt: number): void {
-    if (this.dayNight.phase !== 'day') return;
+    if (this.dayNight.phase !== 'day' || this.bossState !== 'none') return;
     this.pickupSpawnTimer -= dt;
     if (this.pickupSpawnTimer > 0) return;
     // Average pickupsPerChunk over the time a chunk takes to drift past.
@@ -1109,7 +1133,80 @@ export class GameScene extends Phaser.Scene {
     if (this.raftCenterX() < this.nextMileAt) return;
     const mile = Math.round((this.nextMileAt - this.startXWorld) / MilestoneConfig.pxPerMile);
     this.nextMileAt += MilestoneConfig.pxPerMile;
-    eventBus.emit(GameEvent.Toast, { text: `Mile ${mile} — the river runs on.` });
+    if (mile % MilestoneConfig.toastEveryMiles === 0 && (this.endless || mile < BossConfig.mile)) {
+      eventBus.emit(GameEvent.Toast, { text: `Mile ${mile} — the river runs on.` });
+    }
+  }
+
+  // ------------------------------------------------------------ the Guardian
+
+  private updateBoss(dt: number): void {
+    if (this.endless || this.gameEnded) return;
+    if (this.bossState === 'none' && this.milesTraveled >= BossConfig.mile) {
+      this.enterBossFight();
+      return;
+    }
+    if (this.bossState !== 'active' || !this.boss) return;
+    // Piranha escorts keep the deck guns honest.
+    this.bossAddsTimer -= dt;
+    if (this.bossAddsTimer <= 0 && !this.boss.dead) {
+      this.bossAddsTimer = BossConfig.addsInterval;
+      this.enemies.spawnPiranhasAt(this.boss.x, this.boss.y, BossConfig.addsCount);
+    }
+  }
+
+  private enterBossFight(): void {
+    this.bossState = 'active';
+    this.closeTrader();
+    this.trader.despawn();
+    this.enemies.endNight();
+    this.setBuildMode(false);
+    // Free maneuvering in the lake arena.
+    this.raft.lakeMode = true;
+    this.raft.lakeMinX = this.lakeStartX + 40;
+    this.raft.lakeMaxX = this.lakeStartX + 940;
+    const midY = (this.river.bankY(this.lakeStartX + 400, 'top') + this.river.bankY(this.lakeStartX + 400, 'bottom')) / 2;
+    const health = this.difficulty.playerDamage < 1 ? BossConfig.easyHealth : BossConfig.health;
+    this.boss = new LochNess(this.enemyCtx, this.lakeStartX + 520, midY, health);
+    this.enemies.add(this.boss);
+    this.bossAddsTimer = BossConfig.addsInterval * 0.6;
+    this.sfx('night');
+    this.cameras.main.shake(400, 0.008);
+    eventBus.emit(GameEvent.Toast, { text: 'The river opens into a still, dark lake…' });
+    this.time.delayedCall(1600, () =>
+      eventBus.emit(GameEvent.Toast, { text: 'THE GUARDIAN OF THE FOUNTAIN RISES' })
+    );
+  }
+
+  private onBossDefeated(x: number, y: number): void {
+    this.bossState = 'won';
+    this.boss = null;
+    this.enemies.clearAll();
+    // The Fountain of Youth springs up where the Guardian sank.
+    this.time.delayedCall(1800, () => {
+      const fountain = this.add.sprite(x, y, 'fountain').setDepth(5.9);
+      fountain.play('fountain-flow');
+      for (let i = 0; i < 14; i++) {
+        this.time.delayedCall(i * 120, () => this.splash(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 24));
+      }
+      this.sfx('day');
+      eventBus.emit(GameEvent.Toast, { text: 'The Fountain of Youth springs from the deep!' });
+    });
+    this.time.delayedCall(5200, () => {
+      if (this.gameEnded) return;
+      this.gameEnded = true;
+      AudioManager.instance.stopRiver();
+      const stats: RunStats = {
+        enemiesKilled: this.enemies.killed,
+        tilesBuilt: this.raft.tilesBuiltTotal,
+        itemsCollected: this.itemsCollected,
+        day: this.dayNight.day,
+        miles: Math.floor(this.milesTraveled * 10) / 10,
+        cause: 'found the Fountain of Youth'
+      };
+      this.scene.stop('UI');
+      this.scene.start('Victory', stats);
+    });
   }
 
   // ------------------------------------------------------------ weather
@@ -1178,12 +1275,13 @@ export class GameScene extends Phaser.Scene {
       const [gx, gy] = inst.cellKey.split(',').map(Number);
       const origin = this.raft.cellCenter(gx, gy);
       const isCannon = inst.def.ability === 'cannon-shot';
-      const range = isCannon ? 170 : 130;
-      // Nearest living hostile in range (neutral fish are not targets).
+      // Deck guns defend the boat: short reach, and never fire at the shore.
+      const range = isCannon ? DeckGunConfig.cannonRange : DeckGunConfig.crossbowRange;
       let target: { x: number; y: number } | null = null;
       let best = range;
       this.enemies.each((e) => {
         if (e.kind === 'fish') return;
+        if (this.river.isLand(e.x, e.y)) return; // no shelling the county
         const d = Phaser.Math.Distance.Between(origin.x, origin.y, e.x, e.y);
         if (d < best) {
           best = d;
@@ -1345,6 +1443,28 @@ export class GameScene extends Phaser.Scene {
     if (!this.devMode) return;
     this.coins += n;
     eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+  }
+
+  /** Dev: leap the whole expedition forward N miles. */
+  devSkipMiles(miles: number): void {
+    if (!this.devMode || this.bossState !== 'none') return;
+    const dist = miles * MilestoneConfig.pxPerMile;
+    // In adventure mode, land just short of the lake at most.
+    let target = this.raft.x + dist;
+    if (!this.endless) {
+      target = Math.min(target, this.lakeStartX - 220);
+    }
+    const applied = target - this.raft.x;
+    if (applied <= 0) {
+      eventBus.emit(GameEvent.Toast, { text: 'The lake is just ahead…' });
+      return;
+    }
+    this.raft.x = target;
+    this.player.sprite.x += applied;
+    this.cameras.main.scrollX += applied;
+    this.nextMileAt = this.startXWorld + (Math.floor(this.milesTraveled) + 1) * MilestoneConfig.pxPerMile;
+    this.river.update(this.cameras.main.scrollX);
+    eventBus.emit(GameEvent.Toast, { text: `Dev: mile ${this.milesTraveled.toFixed(1)}` });
   }
 
   // ------------------------------------------------------------ debug

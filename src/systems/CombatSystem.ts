@@ -62,15 +62,16 @@ export class CombatSystem {
     let cooldown = stats.cooldown;
     if (swimming) cooldown /= PlayerConfig.swimAttackRateMult;
 
-    // Weapons point at the eight compass directions (45° steps).
+    // Projectiles fly exactly where the mouse points; melee swings snap to
+    // the eight compass directions.
     let angle = Math.atan2(aimY - this.player.y, aimX - this.player.x);
-    angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
     if (swimming && stats.kind !== 'melee') {
       angle += (Math.random() - 0.5) * 2 * PlayerConfig.swimAimSpread;
     }
 
     if (stats.kind === 'melee') {
-      const hitSomething = this.melee(stats, angle, swimming);
+      const swingAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+      const hitSomething = this.melee(stats, swingAngle, swimming);
       if (itemId === 'hatchet' && hitSomething) this.wearHatchet();
     } else if (stats.kind === 'thrown') {
       if (!itemId) return;

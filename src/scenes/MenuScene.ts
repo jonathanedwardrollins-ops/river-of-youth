@@ -12,9 +12,10 @@ export class MenuScene extends Phaser.Scene {
     super('Menu');
   }
 
-  private startGame(difficulty: 'easy' | 'hard'): void {
+  private startGame(difficulty: 'easy' | 'hard', endless = false): void {
     AudioManager.instance.play('click');
     this.registry.set('difficulty', difficulty);
+    this.registry.set('endless', endless);
     this.scene.start('Game');
   }
 
@@ -77,15 +78,27 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.tweens.add({ targets: title, y: 50, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
 
-    // PLAY reveals the difficulty choice: Easy (~half the pain) or Hard.
+    // PLAY reveals the mode choice: two adventures (they end at the
+    // Fountain, mile 100) and an endless voyage that only gets meaner.
     const playBtn = this.makeButton(GAME_WIDTH / 2, 150, 'PLAY', () => {
       AudioManager.instance.unlock();
       AudioManager.instance.play('click');
       playBtn.setVisible(false);
-      const easy = this.makeButton(GAME_WIDTH / 2 - 46, 150, 'EASY', () => this.startGame('easy'));
-      const hard = this.makeButton(GAME_WIDTH / 2 + 46, 150, 'HARD', () => this.startGame('hard'));
+      const easy = this.makeButton(GAME_WIDTH / 2 - 88, 150, 'EASY', () => this.startGame('easy'));
+      const hard = this.makeButton(GAME_WIDTH / 2, 150, 'HARD', () => this.startGame('hard'));
+      const endless = this.makeButton(GAME_WIDTH / 2 + 92, 150, 'ENDLESS', () => this.startGame('hard', true));
       easy.setStyle({ backgroundColor: '#4d6a2e' });
       hard.setStyle({ backgroundColor: '#7a3a2e' });
+      endless.setStyle({ backgroundColor: '#3a3a6a' });
+      this.add
+        .text(GAME_WIDTH / 2, 168, 'adventures end at the Fountain (mile 100) · endless never does', {
+          fontFamily: 'monospace',
+          fontSize: '7px',
+          color: '#b3a686',
+          stroke: '#241c12',
+          strokeThickness: 2
+        })
+        .setOrigin(0.5);
     });
     this.makeButton(GAME_WIDTH / 2, 178, 'CONTROLS', () => {
       AudioManager.instance.unlock();

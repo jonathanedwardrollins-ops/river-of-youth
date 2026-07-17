@@ -49,13 +49,10 @@ describe('the two brothers', () => {
     }
   });
 
-  it('only Blaine carries ship gear; only Thayne carries personal gear', () => {
-    expect(keys(blaine)).toEqual(expect.arrayContaining(['cannon', 'balls5', 'balls10', 'mast', 'sail', 'plating']));
-    expect(keys(blaine)).not.toEqual(expect.arrayContaining(['sword']));
-    expect(keys(thayne)).toEqual(
-      expect.arrayContaining(['sword', 'bow', 'arrows5', 'arrows10', 'armor-hat', 'armor-shirt', 'armor-shoes'])
-    );
-    expect(keys(thayne)).not.toEqual(expect.arrayContaining(['cannon']));
+  it('both brothers now carry the full catalog', () => {
+    const full = ['cannon', 'balls5', 'balls10', 'mast', 'sail', 'plating', 'sword', 'bow', 'arrows5', 'arrows10', 'armor-hat'];
+    expect(keys(blaine)).toEqual(expect.arrayContaining(full));
+    expect(keys(thayne)).toEqual(expect.arrayContaining(full));
   });
 
   it('arrows come in bundles: 5 for 3c, 10 for 5c', () => {
@@ -252,6 +249,51 @@ describe('bounties and the unlosable lantern', () => {
   it('boars start day 2 and give trading posts a wide berth', () => {
     expect(EnemyConfig.boar.fromDay).toBe(2);
     expect(EnemyConfig.boar.traderAvoidRadius).toBeGreaterThan(100);
+  });
+
+  it('planks cost 3 wood; ammo stacks 100 deep, other items do not', async () => {
+    const { RaftConfig } = await import('../src/config/BalanceConfig');
+    expect(RaftConfig.woodPerTile).toBe(3);
+    expect(ItemRegistry.get('arrow').stackSize).toBe(100);
+    expect(ItemRegistry.get('cannonball').stackSize).toBe(100);
+    expect(ItemRegistry.get('wood').stackSize).toBe(20);
+    const inv = new InventoryManager(17);
+    expect(inv.add('arrow', 100)).toBe(100);
+    expect(inv.occupiedSlots()).toHaveLength(1);
+  });
+
+  it('the fountain sits 20 min out at current speed, ~10 under full sail', async () => {
+    const { MilestoneConfig, BossConfig, RaftConfig } = await import('../src/config/BalanceConfig');
+    const distance = BossConfig.mile * MilestoneConfig.pxPerMile;
+    const normalSeconds = distance / RaftConfig.currentSpeed;
+    const sailSeconds = distance / (RaftConfig.currentSpeed * RaftConfig.sailSpeedMultMax);
+    expect(normalSeconds).toBeGreaterThan(1100);
+    expect(normalSeconds).toBeLessThan(1300); // ~20 minutes
+    expect(sailSeconds).toBeGreaterThan(540);
+    expect(sailSeconds).toBeLessThan(660); // ~10 minutes
+  });
+
+  it('the Guardian is a cannon fight: huge health, small arms capped', async () => {
+    const { BossConfig } = await import('../src/config/BalanceConfig');
+    expect(BossConfig.health).toBeGreaterThanOrEqual(150);
+    expect(BossConfig.smallArmsCap).toBe(1);
+    // A cannonball (8) clears the heavy threshold; a bow shot (2) does not.
+    expect(8).toBeGreaterThanOrEqual(BossConfig.heavyHitThreshold);
+    expect(2).toBeLessThan(BossConfig.heavyHitThreshold);
+  });
+
+  it('endless mode ignores caps and keeps toughening tiers', async () => {
+    const { enemiesForNight, tierForNight, EncounterConfig } = await import('../src/config/BalanceConfig');
+    const night30 = enemiesForNight(30, true);
+    expect(night30.piranhas).toBeGreaterThan(EncounterConfig.caps.piranhas);
+    expect(enemiesForNight(30, false).piranhas).toBe(EncounterConfig.caps.piranhas);
+    expect(tierForNight(12, true).healthMult).toBeGreaterThan(tierForNight(12, false).healthMult);
+  });
+
+  it('deck guns have short reach', async () => {
+    const { DeckGunConfig } = await import('../src/config/BalanceConfig');
+    expect(DeckGunConfig.cannonRange).toBeLessThanOrEqual(96); // a few tiles
+    expect(DeckGunConfig.crossbowRange).toBeLessThanOrEqual(128);
   });
 
   it('hostiles have drop tables; drop weights are sane', async () => {

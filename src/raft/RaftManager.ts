@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { RaftGrid, RaftTileData, cellKey } from './RaftGrid';
 import { StructureManager } from './StructureManager';
-import { RaftConfig } from '../config/BalanceConfig';
+import { BossConfig, RaftConfig } from '../config/BalanceConfig';
 import { TILE } from '../config/GameConfig';
 import type { RiverChunkManager } from '../world/RiverChunkManager';
 
@@ -28,6 +28,13 @@ export class RaftManager {
   vy = 0;
   /** Sail throttle: multiplies the current speed. Locked to 1 without a sail rig. */
   speedMult = 1;
+  /**
+   * Boss-lake handling: no current; the wheel thrusts the ship freely in
+   * all four directions, bounded to the arena.
+   */
+  lakeMode = false;
+  lakeMinX = -Infinity;
+  lakeMaxX = Infinity;
   tilesBuiltTotal = 0;
   maxTilesEver: number;
   onTilesLost?: (ev: TileLossEvent) => void;
@@ -110,6 +117,10 @@ export class RaftManager {
    * down — unless a mast + sail rig is constructed.
    */
   update(dt: number, steerX: number, steerY: number, currentMult = 1): void {
+    if (this.lakeMode) {
+      this.updateLake(dt, steerX, steerY);
+      return;
+    }
     if (this.hasSailRig) {
       this.speedMult = Phaser.Math.Clamp(
         this.speedMult + steerX * dt * 0.9,
@@ -129,6 +140,35 @@ export class RaftManager {
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
+    this.constrainToChannel();
+    this.container.setPosition(Math.round(this.x), Math.round(this.y));
+  }
+
+  /** Open-water maneuvering for the boss lake: thrust on both axes, no current. */
+  private updateLake(dt: number, steerX: number, steerY: number): void {
+    this.vx += steerX * BossConfig.lakeThrust * 2.2 * dt;
+    this.vy += steerY * RaftConfig.steerAccelY * dt;
+    const drag = Math.exp(-RaftConfig.drag * dt);
+    this.vx *= drag;
+    this.vy *= drag;
+    this.vx = Phaser.Math.Clamp(this.vx, -BossConfig.lakeThrust, BossConfig.lakeThrust);
+    this.vy = Phaser.Math.Clamp(this.vy, -RaftConfig.maxSpeedY, RaftConfig.maxSpeedY);
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    // Stay inside the arena.
+    if (this.grid.count > 0) {
+      const b = this.grid.bounds();
+      const left = this.x + b.minX * TILE;
+      const right = this.x + (b.maxX + 1) * TILE;
+      if (left < this.lakeMinX) {
+        this.x += this.lakeMinX - left;
+        if (this.vx < 0) this.vx = 0;
+      }
+      if (right > this.lakeMaxX) {
+        this.x -= right - this.lakeMaxX;
+        if (this.vx > 0) this.vx = 0;
+      }
+    }
     this.constrainToChannel();
     this.container.setPosition(Math.round(this.x), Math.round(this.y));
   }

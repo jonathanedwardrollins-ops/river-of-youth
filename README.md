@@ -52,11 +52,21 @@ palette-matched to the reference sheets in `RoY Assets/`.
   slow down until you build a **mast** (crafted from 5 wood at a trader)
   and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
   trims your speed from a crawl to nearly double the current.
-- **Pick your poison at the menu**: PLAY offers **Easy** (half the enemy
-  counts, half the damage to you and your hull) or **Hard** (the real
-  river). SETTINGS holds the audio toggle and **Developer Mode** — with
-  it on, F3 opens a dev panel in-game (item spawner, day/night skip,
-  weather toggle, enemy waves, water-walking).
+- **Pick your voyage at the menu**: **Easy** and **Hard** adventures end
+  at the Fountain of Youth (mile 100 — about 20 minutes of drifting, or
+  ~10 under full sail); **Endless** never ends and the nights never stop
+  climbing. SETTINGS holds the audio toggle and **Developer Mode** —
+  with it on, F3 opens a dev panel in-game (item spawner, day/night
+  skip, weather toggle, enemy waves, water-walking, +10 miles, sail
+  straight to the boss).
+- **At mile 100 the river opens into a wide, dark lake** and the
+  **Guardian of the Fountain** rises — a loch monster with a mountain of
+  health. The current dies in the lake: the wheel steers the ship freely
+  in all four directions. Small arms barely scratch the beast (capped to
+  1) — **cannon fire brings it down**. It circles, lunges, breaks planks,
+  backs off, and dives untouchable to resurface on your flank, piranha
+  escorts in tow. Fell it and it sinks beneath the surface — and the
+  **Fountain of Youth springs up in its place.**
 - **Mid-river rocks churn with rapids.** The white water quickens your
   approach and tugs the hull toward the stone — steer wide *early*. A
   graze splinters planks (4 damage) but never deletes one outright.
@@ -74,16 +84,17 @@ palette-matched to the reference sheets in `RoY Assets/`.
   (5c, wears out after 50 hits; they stack 5 to a slot) — or buy wood at 3c.
 - Days and nights last 60 s each. Rain sometimes sweeps through and
   quickens the current. Mile markers track your expedition's progress.
-- **Two merchant brothers switch off daily.** Thayne the *outfitter*
-  (odd days, armor stand by his stall) sells the sword, bow, arrow
-  bundles (5 for 3c, 10 for 5c) and upgradeable **armor** — hat (+1 max
-  health/level), shirt (damage padding), shoes (speed). Blaine the
-  *shipwright* (even days, cannon by his stall) sells masts, sails,
-  cannons, auto crossbows, lanterns, cannonball bundles and **hull
-  plating** (reinforces every plank at once). Both stock wood, food and
-  hatchets, and both buy anything. The world **pauses** while you trade.
-- Arrows **pierce** — one shot skewers everything on its line. Cannons
-  fire cannonballs (or coconuts, at reduced punch).
+- **Two merchant brothers switch off daily** — Thayne the outfitter
+  (odd days, armor stand by his stall) and Blaine the shipwright (even
+  days, cannon by his stall) — and **both now carry the full catalog**:
+  wood, food, hatchets, sword, bow, arrow bundles (5/3c, 10/5c),
+  upgradeable armor (hat +health, shirt padding, shoes speed), masts,
+  sails, cannons, auto crossbows, lanterns, cannonball bundles and hull
+  plating. Both buy anything. The world **pauses** while you trade.
+  Arrows and cannonballs stack **100 deep** per slot; planks cost 3 wood.
+- Arrows **pierce** and fly **exactly where the mouse points**. Deck guns
+  guard close waters only (a few tiles out, never at the shore) and fire
+  cannonballs — or coconuts, at reduced punch.
 - Day wildlife: spear **fish** for food; beware **boars** (they bend
   their charge toward you and stay on task) and **snakes** coiled by the
   trees you'd like to chop.

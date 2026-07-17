@@ -26,6 +26,8 @@ export class EnemyDirector {
   private snakeTimer = 9;
   /** Difficulty multiplier on nightly spawn counts (easy mode halves them). */
   countMult = 1;
+  /** Endless mode: no count caps, tiers keep climbing past striped. */
+  endless = false;
 
   constructor(
     private ctx: EnemyContext,
@@ -41,7 +43,7 @@ export class EnemyDirector {
     this.currentNight = night;
     this.nightElapsed = 0;
     this.spawnQueue = [];
-    const counts = enemiesForNight(night);
+    const counts = enemiesForNight(night, this.endless);
     const scale = (n: number) => Math.max(n > 0 ? 1 : 0, Math.round(n * this.countMult));
     const piranhas = scale(counts.piranhas);
     const mosquitoes = scale(counts.mosquitoes);
@@ -88,8 +90,8 @@ export class EnemyDirector {
     if (isDay) this.updateDaytime(dt, cameraScrollX);
     for (const e of this.enemies) {
       e.update(dt);
-      // Cull anything left far behind the camera.
-      if (!e.dead && e.x < cameraScrollX - 150) e.despawn();
+      // Cull anything left far behind the camera (bosses are exempt).
+      if (!e.dead && e.cullable && e.x < cameraScrollX - 150) e.despawn();
     }
     this.enemies = this.enemies.filter((e) => !e.dead);
   }
@@ -127,6 +129,21 @@ export class EnemyDirector {
     }
   }
 
+  /** Adds an externally built enemy (the boss, its escorts) to the roster. */
+  add(e: EnemyBase): void {
+    this.track(e);
+  }
+
+  /** Piranha escorts for the boss fight. */
+  spawnPiranhasAt(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const p = new Piranha(this.ctx, x + this.rng.range(-30, 30), y + this.rng.range(-24, 24));
+      const tier = tierForNight(this.currentNight);
+      p.applyTier(tier.healthMult, tier.tint);
+      this.track(p);
+    }
+  }
+
   private track(e: EnemyBase): void {
     const original = e.die.bind(e);
     e.die = () => {
@@ -155,8 +172,9 @@ export class EnemyDirector {
     if (kind === 'piranha') e = new Piranha(this.ctx, wp.x, wp.y);
     else if (kind === 'mosquito') e = new Mosquito(this.ctx, wp.x, wp.y);
     else e = new Crocodile(this.ctx, wp.x, wp.y);
-    // Later nights breed tougher stock: red-eyed, then purple, then striped.
-    const tier = tierForNight(this.currentNight);
+    // Later nights breed tougher stock: red-eyed, then purple, then striped
+    // (and in endless mode, ever tougher beyond that).
+    const tier = tierForNight(this.currentNight, this.endless);
     e.applyTier(tier.healthMult, tier.tint);
     this.track(e);
   }

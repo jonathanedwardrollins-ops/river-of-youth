@@ -33,8 +33,8 @@ export const RaftConfig = {
   strongTileHealth: 16,
   /** Hard cap on connected ship size. */
   maxTiles: 16,
-  /** Wood required to place one raft tile. */
-  woodPerTile: 1,
+  /** Wood required to craft one new plank. */
+  woodPerTile: 3,
   /** Wood to repair a damaged tile to full. */
   repairWoodCost: 1,
   /** Wood to upgrade a healthy tile to reinforced planks. */
@@ -48,7 +48,7 @@ export const RaftConfig = {
   steerAccelY: 95,
   /** With a sail rig: A/D scale the target speed within this range. */
   sailSpeedMultMin: 0.35,
-  sailSpeedMultMax: 1.9,
+  sailSpeedMultMax: 2.0,
   /** Velocity drag per second (fraction retained ≈ e^-drag). */
   drag: 1.4,
   maxSpeedY: 55,
@@ -89,7 +89,8 @@ export const InventoryCapacityTable: Array<{ minTiles: number; slots: number }> 
   { minTiles: 16, slots: 10 } // max-size ship (capped at 16 tiles)
 ];
 
-export const MAX_STACK = 20;
+/** Absolute stack ceiling; per-item stackSize still applies (ammo runs 100 deep). */
+export const MAX_STACK = 100;
 export const MAX_SLOTS = 10;
 
 export const StartingLoadout = {
@@ -148,8 +149,40 @@ export const OreConfig = {
 };
 
 export const MilestoneConfig = {
-  /** World pixels per river mile (~68 s of drift). */
-  pxPerMile: 1500
+  /**
+   * World pixels per river mile (~12 s of drift): the mile-100 fountain is
+   * ~20 minutes away at current speed, ~10 minutes under full sail.
+   */
+  pxPerMile: 264,
+  /** Toast a marker every N miles (every mile would spam). */
+  toastEveryMiles: 10
+};
+
+/** The Guardian of the Fountain, waiting where the river becomes a lake. */
+export const BossConfig = {
+  /** The lake opens and the fight begins at this mile. */
+  mile: 100,
+  health: 160,
+  easyHealth: 100,
+  contactDamage: 3,
+  /** A bite breaks a plain plank outright. */
+  tileDamage: 10,
+  swimSpeed: 30,
+  lungeSpeed: 85,
+  /** Telegraph before a bite lands. */
+  biteTelegraph: 0.6,
+  retreatSeconds: 2.0,
+  /** Seconds between dives (it surfaces somewhere else). */
+  diveIntervalRange: [10, 16] as [number, number],
+  diveSeconds: 3.5,
+  /** Piranha escorts join the fight periodically. */
+  addsInterval: 20,
+  addsCount: 2,
+  /** Hits below this threshold are shrugged to 1 — bring cannons. */
+  heavyHitThreshold: 5,
+  smallArmsCap: 1,
+  /** Free-maneuvering thrust in the lake (px/s at the wheel). */
+  lakeThrust: 46
 };
 
 /** Coins awarded at dawn for living through the night. */
@@ -218,6 +251,14 @@ export interface DifficultyMults {
 export const DifficultyConfig: Record<'easy' | 'hard', DifficultyMults> = {
   easy: { enemyCount: 0.5, playerDamage: 0.5, tileDamage: 0.5 },
   hard: { enemyCount: 1, playerDamage: 1, tileDamage: 1 }
+};
+
+/** Deck guns defend the boat, not the county: short reach, water targets only. */
+export const DeckGunConfig = {
+  /** Cannon auto-fire reach (px ≈ 5 tiles from the gun). */
+  cannonRange: 80,
+  /** Auto crossbow reach (px ≈ 7 tiles). */
+  crossbowRange: 112
 };
 
 export const WeatherConfig = {
@@ -325,8 +366,14 @@ export const EncounterConfig = {
   crocodileDelay: 25
 };
 
-/** Enemy counts for a given night number (1-based). */
-export function enemiesForNight(night: number): {
+/**
+ * Enemy counts for a given night number (1-based). Adventure mode respects
+ * the caps; endless mode never stops climbing.
+ */
+export function enemiesForNight(
+  night: number,
+  uncapped = false
+): {
   piranhas: number;
   mosquitoes: number;
   crocodiles: number;
@@ -335,10 +382,11 @@ export function enemiesForNight(night: number): {
   const b = EncounterConfig.night1;
   const g = EncounterConfig.perNightBonus;
   const c = EncounterConfig.caps;
+  const cap = (v: number, max: number) => (uncapped ? v : Math.min(max, v));
   return {
-    piranhas: Math.min(c.piranhas, b.piranhas + Math.floor(g.piranhas * n)),
-    mosquitoes: Math.min(c.mosquitoes, b.mosquitoes + Math.floor(g.mosquitoes * n)),
-    crocodiles: Math.min(c.crocodiles, b.crocodiles + Math.floor(g.crocodiles * n))
+    piranhas: cap(b.piranhas + Math.floor(g.piranhas * n), c.piranhas),
+    mosquitoes: cap(b.mosquitoes + Math.floor(g.mosquitoes * n), c.mosquitoes),
+    crocodiles: cap(b.crocodiles + Math.floor(g.crocodiles * n), c.crocodiles)
   };
 }
 
@@ -433,8 +481,13 @@ export const TierConfig: Array<{ minNight: number; healthMult: number; tint: num
   { minNight: 7, healthMult: 2.6, tint: [0xffd24d, 0x9a4dff, 0x9a4dff, 0xffd24d] }
 ];
 
-export function tierForNight(night: number): { healthMult: number; tint: number[] | null } {
+export function tierForNight(night: number, endless = false): { healthMult: number; tint: number[] | null } {
   let out = TierConfig[0];
   for (const t of TierConfig) if (night >= t.minNight) out = t;
+  // Endless mode: past the striped tier the stock just keeps toughening.
+  const lastNight = TierConfig[TierConfig.length - 1].minNight;
+  if (endless && night > lastNight) {
+    return { healthMult: out.healthMult + 0.25 * (night - lastNight), tint: out.tint };
+  }
   return out;
 }

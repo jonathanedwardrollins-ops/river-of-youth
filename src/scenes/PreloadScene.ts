@@ -40,6 +40,8 @@ export class PreloadScene extends Phaser.Scene {
     mk('snake-coil', 'snake', [0, 1], 3);
     mk('shimmer-sparkle', 'shimmer', [0, 1], 3);
     mk('rapids-churn', 'rapids', [0, 1], 5);
+    mk('nessie-swim', 'nessie', [0, 1], 3);
+    mk('fountain-flow', 'fountain', [0, 1], 4);
     mk('water-flow', 'water', [0, 1, 2, 3], 5);
   }
 }

@@ -854,6 +854,117 @@ export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   makeStructures(scene);
   makeDoodads(scene, rng);
   makeParticlesAndFx(scene);
+  makeNessie(scene);
+  makeFountain(scene);
+}
+
+/** The Guardian of the Fountain: serpent humps, long neck, ancient head. */
+function makeNessie(scene: Phaser.Scene): void {
+  const frames = 2;
+  const w = 72,
+    h = 44;
+  const [canvas, ctx] = makeCanvas(w * frames, h);
+  for (let f = 0; f < frames; f++) {
+    const ox = f * w;
+    const waterline = 34;
+    const humpShift = f === 0 ? 0 : 5;
+    // Three body humps breaking the water.
+    const humps: Array<[number, number]> = [
+      [14 + humpShift, 9],
+      [30 - humpShift / 2, 11],
+      [45 + humpShift, 8]
+    ];
+    for (const [hx, hr] of humps) {
+      ctx.fillStyle = C.outline;
+      ctx.beginPath();
+      ctx.arc(ox + hx, waterline, hr + 1, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = C.croc;
+      ctx.beginPath();
+      ctx.arc(ox + hx, waterline, hr, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = C.crocLight;
+      ctx.beginPath();
+      ctx.arc(ox + hx - 2, waterline - 1, hr - 4, Math.PI, 0);
+      ctx.fill();
+    }
+    // Neck: rises from the last hump toward the head.
+    ctx.strokeStyle = C.outline;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(ox + 55, waterline);
+    ctx.quadraticCurveTo(ox + 62, 18, ox + 60, 10);
+    ctx.stroke();
+    ctx.strokeStyle = C.croc;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(ox + 55, waterline);
+    ctx.quadraticCurveTo(ox + 62, 18, ox + 60, 10);
+    ctx.stroke();
+    // Head
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(ox + 55, 3, 15, 9);
+    ctx.fillStyle = C.croc;
+    ctx.fillRect(ox + 56, 4, 13, 7);
+    ctx.fillStyle = C.crocLight;
+    ctx.fillRect(ox + 56, 4, 10, 3);
+    ctx.fillStyle = C.eyeRed;
+    ctx.fillRect(ox + 60, 5, 2, 2);
+    // Little crest fins
+    ctx.fillStyle = C.crocDark;
+    ctx.fillRect(ox + 57, 1, 2, 3);
+    ctx.fillRect(ox + 61, 0, 2, 3);
+    // Foam at the waterline
+    ctx.fillStyle = C.foam;
+    for (let x = 4; x < 68; x += 4) {
+      if ((x + f * 2) % 8 === 0) ctx.fillRect(ox + x, waterline, 2, 1);
+    }
+    ctx.fillStyle = C.foamDim;
+    ctx.fillRect(ox + 4, waterline + 1, 62, 1);
+  }
+  const tex = scene.textures.addCanvas('nessie', canvas);
+  if (tex) for (let i = 0; i < frames; i++) tex.add(i, 0, i * w, 0, w, h);
+}
+
+/** The Fountain of Youth, sprung from the deep. */
+function makeFountain(scene: Phaser.Scene): void {
+  const frames = 2;
+  const w = 34,
+    h = 40;
+  const [canvas, ctx] = makeCanvas(w * frames, h);
+  for (let f = 0; f < frames; f++) {
+    const ox = f * w;
+    // Stone basin
+    ctx.fillStyle = C.outline;
+    ctx.fillRect(ox + 3, 30, 28, 8);
+    ctx.fillStyle = C.stoneDark;
+    ctx.fillRect(ox + 4, 31, 26, 6);
+    ctx.fillStyle = C.stone;
+    ctx.fillRect(ox + 5, 31, 24, 3);
+    ctx.fillStyle = C.stoneLight;
+    for (let x = 6; x < 28; x += 5) ctx.fillRect(ox + x, 31, 2, 1);
+    // Water column
+    ctx.fillStyle = C.waterLight;
+    ctx.fillRect(ox + 15, 8, 4, 24);
+    ctx.fillStyle = C.foam;
+    ctx.fillRect(ox + 16, 6, 2, 26);
+    // Crown spray (alternates per frame)
+    ctx.fillStyle = C.foam;
+    const spread = f === 0 ? 6 : 9;
+    for (let i = -2; i <= 2; i++) {
+      ctx.fillRect(ox + 17 + i * (spread / 2), 4 + Math.abs(i) * 2, 2, 2);
+    }
+    // Golden glimmer (this is no ordinary spring)
+    ctx.fillStyle = C.fireHi;
+    ctx.fillRect(ox + (f === 0 ? 12 : 21), 14, 1, 1);
+    ctx.fillRect(ox + (f === 0 ? 22 : 11), 22, 1, 1);
+    ctx.fillRect(ox + 17, f === 0 ? 2 : 4, 1, 1);
+    // Basin pool
+    ctx.fillStyle = C.waterLight;
+    ctx.fillRect(ox + 6, 32, 22, 2);
+  }
+  const tex = scene.textures.addCanvas('fountain', canvas);
+  if (tex) for (let i = 0; i < frames; i++) tex.add(i, 0, i * w, 0, w, h);
 }
 
 // On-deck structures, drawn top-down.

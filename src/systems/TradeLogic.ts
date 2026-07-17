@@ -31,7 +31,7 @@ const SHIPWRIGHT_STOCK: StockEntry[] = [
   { key: 'lantern', label: 'Lantern', icon: 'item-lantern', price: 10, itemId: 'lantern', qty: 1 },
   { key: 'balls5', label: 'Cannonballs ×5', icon: 'item-cannonball', price: 8, itemId: 'cannonball', qty: 5 },
   { key: 'balls10', label: 'Cannonballs ×10', icon: 'item-cannonball', price: 14, itemId: 'cannonball', qty: 10 },
-  { key: 'plating', label: 'Hull Plating (all planks)', icon: 'item-wood', price: 30, special: 'hull-plating' }
+  { key: 'plating', label: 'Hull Plating', icon: 'item-wood', price: 30, special: 'hull-plating' }
 ];
 
 /** Thayne: everything for the traveler. Armor prices grow with level. */
@@ -45,10 +45,13 @@ const OUTFITTER_STOCK: StockEntry[] = [
   { key: 'armor-shoes', label: 'Shoes', icon: 'armor-shoes', price: 0, special: 'armor-shoes' }
 ];
 
-/** The catalog a brother lays out (armor prices resolved by the scene). */
+/**
+ * The catalog a brother lays out. Both brothers now carry the full range
+ * (armor prices resolved by the scene); their specialty is just the patter.
+ */
 export function stockFor(personality: TraderPersonality): StockEntry[] {
-  const specialty = personality.type === 'shipwright' ? SHIPWRIGHT_STOCK : OUTFITTER_STOCK;
-  return [...COMMON_STOCK, ...specialty];
+  void personality;
+  return [...COMMON_STOCK, ...SHIPWRIGHT_STOCK, ...OUTFITTER_STOCK];
 }
 
 /** Price to raise an armor piece from its current level. */
