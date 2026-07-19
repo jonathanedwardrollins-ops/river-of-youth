@@ -94,7 +94,8 @@ export const MAX_STACK = 100;
 export const MAX_SLOTS = 10;
 
 export const StartingLoadout = {
-  wood: 2,
+  /** Enough for two planks at the 3-wood price. */
+  wood: 6,
   food: 4,
   coins: 15
 };

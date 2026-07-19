@@ -505,23 +505,34 @@ export class UIScene extends Phaser.Scene {
       panel.add(btn);
     });
 
-    // Item spawner: click an icon for +5 of it.
+    // Item spawner: +5 per click; ship structures go to placement instead.
     panel.add(
-      this.add.text(-W / 2 + 12, -H / 2 + 96, 'ADD ITEMS (+5 each click)', { ...FONT, fontSize: '8px', color: PAPER })
+      this.add.text(-W / 2 + 12, -H / 2 + 96, 'ADD ITEMS (+5) · SHIP PARTS PLACE ON DECK', {
+        ...FONT,
+        fontSize: '8px',
+        color: PAPER
+      })
     );
     ItemRegistry.all().forEach((def, i) => {
       const col = i % 12;
       const row = Math.floor(i / 12);
-      const icon = this.add
-        .image(-W / 2 + 20 + col * 24, -H / 2 + 116 + row * 24, def.icon)
-        .setInteractive({ useHandCursor: true });
-      icon.on('pointerdown', () => gs.devAddItem(def.id, 5));
+      const x = -W / 2 + 20 + col * 24;
+      const y = -H / 2 + 116 + row * 24;
+      const icon = this.add.image(x, y, def.icon).setInteractive({ useHandCursor: true });
+      icon.on('pointerdown', () => {
+        if (def.structureId) {
+          // Structures never touch the inventory — straight to the deck.
+          this.toggleDevPanel();
+          gs.devPlaceStructure(def.structureId, def.name);
+        } else {
+          gs.devAddItem(def.id, 5);
+        }
+      });
       panel.add(icon);
-      panel.add(
-        this.add
-          .rectangle(-W / 2 + 20 + col * 24, -H / 2 + 116 + row * 24, 22, 22)
-          .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.uiPaperDark).color, 0.4)
-      );
+      const frame = this.add
+        .rectangle(x, y, 22, 22)
+        .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(def.structureId ? C.uiGreen : C.uiPaperDark).color, 0.6);
+      panel.add(frame);
     });
   }
 }

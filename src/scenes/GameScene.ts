@@ -42,6 +42,7 @@ import { Trade, armorUpgradePrice } from '../systems/TradeLogic';
 import { RecipeRegistry, canCraft, craft } from '../items/RecipeRegistry';
 import { ItemRegistry } from '../items/ItemRegistry';
 import { AudioManager } from '../audio/AudioManager';
+import { MusicManager } from '../audio/MusicManager';
 import { C, hexInt } from '../gfx/Palette';
 
 export interface RunStats {
@@ -79,6 +80,12 @@ export class GameScene extends Phaser.Scene {
   // Input
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   buildMode = false;
+  /**
+   * A just-bought (or dev-spawned) structure awaiting its deck spot. The
+   * world stays frozen and the player must click a plank to set it down;
+   * shop purchases reopen the shop afterwards.
+   */
+  placingStructure: { defId: string; label: string; reopenShop: boolean } | null = null;
   private buildPreview!: Phaser.GameObjects.Rectangle;
 
   // State
@@ -326,6 +333,8 @@ export class GameScene extends Phaser.Scene {
     this.trader.spawnForDay(this.dayNight.day, this.cameras.main.scrollX);
     this.seedInitialPickups();
     AudioManager.instance.startRiver();
+    MusicManager.init(this);
+    MusicManager.play('day');
     this.onRaftChanged();
     this.onInventoryChanged();
     eventBus.emit(GameEvent.PlayerHealthChanged, { health: this.player.health, max: this.player.maxHealth });
@@ -342,7 +351,11 @@ export class GameScene extends Phaser.Scene {
     >;
 
     kb.on('keydown-ESC', () => {
-      if (this.trader.open) {
+      if (this.placingStructure) {
+        // The purchase is committed — it has to go somewhere.
+        eventBus.emit(GameEvent.Toast, { text: `Choose a plank for the ${this.placingStructure.label} first` });
+        this.sfx('invalid');
+      } else if (this.trader.open) {
         this.closeTrader();
       } else if (this.buildMode) {
         this.setBuildMode(false);
@@ -352,7 +365,10 @@ export class GameScene extends Phaser.Scene {
         this.scene.pause('UI');
       }
     });
-    kb.on('keydown-B', () => !this.trader.open && this.setBuildMode(!this.buildMode));
+    kb.on('keydown-B', () => {
+      if (this.trader.open || this.placingStructure) return;
+      this.setBuildMode(!this.buildMode);
+    });
     kb.on('keydown-Q', () => this.selectOar());
     kb.on('keydown-TAB', (ev: KeyboardEvent) => {
       ev.preventDefault?.();
@@ -377,7 +393,13 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (this.trader.open || this.gameEnded) return;
+      if (this.gameEnded) return;
+      if (pointer.leftButtonDown() && this.placingStructure) {
+        const wp = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+        this.tryPlaceStructure(wp.x, wp.y);
+        return;
+      }
+      if (this.trader.open) return;
       if (pointer.leftButtonDown()) {
         const wp = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
         if (this.buildMode) this.tryPlaceTile(wp.x, wp.y);
@@ -417,12 +439,14 @@ export class GameScene extends Phaser.Scene {
       eventBus.emit(GameEvent.PhaseChanged, { phase, day });
       if (phase === 'night') {
         this.sfx('night');
+        MusicManager.play('night');
         this.closeTrader(); // never leave the shop flag stuck when the stand goes
         this.trader.despawn();
         this.enemies.startNight(day);
         eventBus.emit(GameEvent.Toast, { text: 'Night falls… something stirs in the water.' });
       } else {
         this.sfx('day');
+        MusicManager.play('day');
         this.enemies.endNight();
         this.enemies.setDay(day);
         this.trader.spawnForDay(day, this.cameras.main.scrollX);
@@ -444,7 +468,16 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     if (this.gameEnded) return;
     const dt = Math.min(0.05, deltaMs / 1000) * this.worldTimeScale;
-    if (dt <= 0) return;
+    if (dt <= 0) {
+      // World frozen (shop / structure placement) — the placement preview
+      // still follows the pointer so the player can pick a plank.
+      if (this.placingStructure) {
+        const frozenAim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+        this.updateBuildPreview(frozenAim);
+        this.updatePrompt();
+      }
+      return;
+    }
 
     // The clock stops for the Guardian: no dawn until it's settled.
     if (this.bossState !== 'active') this.dayNight.update(dt);
@@ -455,8 +488,9 @@ export class GameScene extends Phaser.Scene {
     const moveX = (this.keys.A.isDown ? -1 : 0) + (this.keys.D.isDown ? 1 : 0);
     const moveY = (this.keys.W.isDown ? -1 : 0) + (this.keys.S.isDown ? 1 : 0);
 
-    // Moving your feet means you're done building.
-    if (this.buildMode && (moveX !== 0 || moveY !== 0)) this.setBuildMode(false);
+    // Moving your feet means you're done building (unless a bought
+    // structure still needs its spot — that placement is committed).
+    if (this.buildMode && !this.placingStructure && (moveX !== 0 || moveY !== 0)) this.setBuildMode(false);
 
     // Helm: steering happens only while the player mans the wheel (E).
     const wheelPos = this.raft.wheelCenter();
@@ -636,38 +670,68 @@ export class GameScene extends Phaser.Scene {
     this.sfx('click');
   }
 
-  /** What clicking a cell in build mode would do. */
-  private buildActionAt(gx: number, gy: number): 'place' | 'repair' | 'upgrade' | null {
+  /**
+   * What clicking a cell in build mode would do. 'short-wood' means the
+   * spot itself is legal but the lumber isn't there yet — shown distinctly
+   * so it never reads as "building is broken".
+   */
+  private buildActionAt(gx: number, gy: number): 'place' | 'repair' | 'upgrade' | 'short-wood' | null {
     const wood = this.inventory.countOf('wood');
     const tile = this.raft.grid.get(gx, gy);
     if (tile) {
-      if (tile.health < tile.maxHealth && wood >= RaftConfig.repairWoodCost) return 'repair';
-      if (tile.level === 0 && wood >= RaftConfig.upgradeWoodCost) return 'upgrade';
+      if (tile.health < tile.maxHealth) {
+        return wood >= RaftConfig.repairWoodCost ? 'repair' : 'short-wood';
+      }
+      if (tile.level === 0) {
+        return wood >= RaftConfig.upgradeWoodCost ? 'upgrade' : 'short-wood';
+      }
       return null;
     }
-    return this.raft.canPlaceAt(gx, gy, wood >= RaftConfig.woodPerTile) ? 'place' : null;
+    // Spot legality first (adjacency, water, ship cap), lumber second.
+    if (!this.raft.canPlaceAt(gx, gy, true)) return null;
+    return wood >= RaftConfig.woodPerTile ? 'place' : 'short-wood';
   }
 
   private updateBuildPreview(aim: Phaser.Math.Vector2): void {
-    if (!this.buildMode) return;
+    if (!this.buildMode && !this.placingStructure) return;
     const { gx, gy } = this.raft.worldToCell(aim.x, aim.y);
     const pos = this.raft.cellToWorld(gx, gy);
-    const action = this.buildActionAt(gx, gy);
     this.buildPreview.setPosition(Math.round(pos.x), Math.round(pos.y));
-    const color = action === 'place' ? 0x50c040 : action === 'repair' ? 0xd8c24d : action === 'upgrade' ? 0x5da0d8 : 0xc04040;
+    if (this.placingStructure) {
+      const ok = this.raft.canPlaceStructureAt(this.placingStructure.defId, gx, gy);
+      this.buildPreview.setFillStyle(ok ? 0x50c040 : 0xc04040, 0.35);
+      this.buildPreview.setStrokeStyle(1, ok ? 0x90ff70 : 0xff7070, 0.8);
+      return;
+    }
+    const action = this.buildActionAt(gx, gy);
+    const color =
+      action === 'place'
+        ? 0x50c040
+        : action === 'repair'
+          ? 0xd8c24d
+          : action === 'upgrade'
+            ? 0x5da0d8
+            : action === 'short-wood'
+              ? 0xd88a2e // legal spot, not enough lumber
+              : 0xc04040;
     this.buildPreview.setFillStyle(color, 0.35);
-    this.buildPreview.setStrokeStyle(1, action ? 0xffffff : 0xff7070, 0.8);
+    this.buildPreview.setStrokeStyle(1, action && action !== 'short-wood' ? 0xffffff : 0xff9a50, 0.8);
   }
 
   private tryPlaceTile(wx: number, wy: number): void {
     const { gx, gy } = this.raft.worldToCell(wx, wy);
     const action = this.buildActionAt(gx, gy);
-    if (!action) {
+    const wood = this.inventory.countOf('wood');
+    if (!action || action === 'short-wood') {
       this.sfx('invalid');
-      if (this.raft.grid.count >= RaftConfig.maxTiles && !this.raft.grid.has(gx, gy)) {
+      if (action === 'short-wood') {
+        const tile = this.raft.grid.get(gx, gy);
+        const need = !tile ? RaftConfig.woodPerTile : tile.health < tile.maxHealth ? RaftConfig.repairWoodCost : RaftConfig.upgradeWoodCost;
+        eventBus.emit(GameEvent.Toast, { text: `Need ${need} wood — you have ${wood}` });
+      } else if (this.raft.grid.count >= RaftConfig.maxTiles && !this.raft.grid.has(gx, gy)) {
         eventBus.emit(GameEvent.Toast, { text: `Ship is at max size (${RaftConfig.maxTiles}) — upgrade planks instead` });
-      } else if (this.inventory.countOf('wood') < 1) {
-        eventBus.emit(GameEvent.Toast, { text: 'Need wood to build' });
+      } else if (!this.raft.grid.has(gx, gy) && !this.raft.grid.hasAdjacent(gx, gy)) {
+        eventBus.emit(GameEvent.Toast, { text: 'Planks must touch the ship (no diagonals)' });
       }
       return;
     }
@@ -689,10 +753,67 @@ export class GameScene extends Phaser.Scene {
     this.sfx('place');
   }
 
+  // ------------------------------------------------------------ structure placement
+
+  /**
+   * Enters forced-placement mode for a structure. The world stays frozen
+   * until it's set down; shop purchases reopen the shop afterwards.
+   */
+  beginStructurePlacement(defId: string, label: string, reopenShop: boolean): void {
+    this.placingStructure = { defId, label, reopenShop };
+    this.buildMode = true;
+    this.buildPreview.setVisible(true);
+    this.worldTimeScale = 0;
+    eventBus.emit(GameEvent.BuildModeChanged, { on: true });
+    eventBus.emit(GameEvent.Toast, { text: `Click a plank to place the ${label}` });
+    this.sfx('click');
+  }
+
+  private tryPlaceStructure(wx: number, wy: number): void {
+    if (!this.placingStructure) return;
+    const { gx, gy } = this.raft.worldToCell(wx, wy);
+    const { defId, label, reopenShop } = this.placingStructure;
+    if (!this.raft.canPlaceStructureAt(defId, gx, gy)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, {
+        text: defId === 'sailRig' ? 'The sail must hang on the mast' : `The ${label} needs an empty plank`
+      });
+      return;
+    }
+    this.raft.placeStructure(defId, gx, gy);
+    const c = this.raft.cellCenter(gx, gy);
+    this.woodParticles(c.x, c.y, 6);
+    this.sfx('place');
+    if (defId === 'sailRig') {
+      eventBus.emit(GameEvent.Toast, { text: 'Sail rigged! A/D at the wheel to trim speed.' });
+    }
+    this.placingStructure = null;
+    this.buildMode = false;
+    this.buildPreview.setVisible(false);
+    eventBus.emit(GameEvent.BuildModeChanged, { on: false });
+    if (reopenShop && this.trader.stand) {
+      this.trader.openShop(); // world stays frozen; back to browsing
+    } else {
+      this.worldTimeScale = 1;
+      MusicManager.leaveShop(); // dev placement or trader gone: back to the river
+    }
+  }
+
+  /** Dev tool: conjure a structure and place it (no shop involved). */
+  devPlaceStructure(defId: string, label: string): void {
+    if (!this.devMode || this.placingStructure) return;
+    const canFit = this.raft.grid.all().some((t) => this.raft.canPlaceStructureAt(defId, t.x, t.y));
+    if (!canFit) {
+      eventBus.emit(GameEvent.Toast, { text: defId === 'sailRig' ? 'You need a mast first' : 'No open deck space' });
+      return;
+    }
+    this.beginStructurePlacement(defId, label, false);
+  }
+
   // ------------------------------------------------------------ interact / eat
 
   private interact(): void {
-    if (this.gameEnded) return;
+    if (this.gameEnded || this.placingStructure) return;
     // Recover from a stale shop flag (stand gone while "open").
     if (this.trader.open && !this.trader.stand) this.closeTrader();
     if (this.trader.open) return;
@@ -737,11 +858,16 @@ export class GameScene extends Phaser.Scene {
     this.trader.openShop();
     this.worldTimeScale = TraderConfig.shopTimescale;
     this.sfx('trader');
+    // The shop song takes over; the phase song holds its place. It keeps
+    // playing through structure placement (trader.closeShop alone doesn't
+    // end the shopping session — only this scene's closeTrader does).
+    MusicManager.enterShop();
   }
 
   closeTrader(): void {
     this.trader.closeShop();
     this.worldTimeScale = 1;
+    MusicManager.leaveShop();
   }
 
   /** Coins to raise an armor piece from its current level (UI + purchase). */
@@ -805,15 +931,18 @@ export class GameScene extends Phaser.Scene {
         this.buyArmor(entry.special.slice(6) as 'hat' | 'shirt' | 'shoes');
       } else if (entry.itemId) {
         const def = ItemRegistry.get(entry.itemId);
-        // Ship upgrades never enter the inventory: they bolt straight onto the deck.
+        // Ship upgrades never enter the inventory: the moment they're
+        // bought, the shop steps aside and the player places them.
         if (def.structureId) {
           if (this.coins < entry.price) {
             this.sfx('invalid');
             eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
             return;
           }
-          const cell = this.raft.autoPlaceStructure(def.structureId);
-          if (!cell) {
+          const canFit = this.raft.grid
+            .all()
+            .some((t) => this.raft.canPlaceStructureAt(def.structureId!, t.x, t.y));
+          if (!canFit) {
             this.sfx('invalid');
             eventBus.emit(GameEvent.Toast, {
               text: def.structureId === 'sailRig' ? 'You need a mast first' : 'No open deck space'
@@ -821,8 +950,10 @@ export class GameScene extends Phaser.Scene {
             return;
           }
           this.coins -= entry.price;
-          this.sfx('place');
-          eventBus.emit(GameEvent.Toast, { text: `${def.name} fitted to the ship!` });
+          eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+          this.trader.closeShop(); // panel steps aside; world stays frozen
+          this.beginStructurePlacement(def.structureId, def.name, true);
+          return;
         } else {
           const result = Trade.buy(this.inventory, this.coins, entry.itemId, entry.price, entry.qty ?? 1);
           if (result === null) {
@@ -851,7 +982,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       const outDef = ItemRegistry.get(recipe.output.itemId);
-      // Crafted ship parts also apply straight to the deck.
+      // Crafted ship parts also go straight to placement.
       if (outDef.structureId) {
         // Check there's room before consuming materials.
         const canFit = this.raft.grid
@@ -868,14 +999,10 @@ export class GameScene extends Phaser.Scene {
         if (!res.ok) return;
         this.coins = res.coins;
         this.inventory.remove(recipe.output.itemId, recipe.output.qty);
-        this.raft.autoPlaceStructure(outDef.structureId);
-        this.sfx('place');
-        eventBus.emit(GameEvent.Toast, {
-          text:
-            outDef.structureId === 'sailRig'
-              ? 'Sail rigged! A/D at the wheel to trim speed.'
-              : `${outDef.name} raised on deck!`
-        });
+        eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+        this.trader.closeShop();
+        this.beginStructurePlacement(outDef.structureId, outDef.name, true);
+        return;
       } else {
         const res = craft(recipe, this.inventory, this.coins);
         if (res.ok) {
@@ -934,7 +1061,9 @@ export class GameScene extends Phaser.Scene {
   private updatePrompt(): void {
     let text = '';
     const wheel = this.raft.wheelCenter();
-    if (this.trader.playerInRange(this.player.x, this.player.y) && !this.trader.open) {
+    if (this.placingStructure) {
+      text = `Click a plank to place the ${this.placingStructure.label}`;
+    } else if (this.trader.playerInRange(this.player.x, this.player.y) && !this.trader.open) {
       text = `E — trade with ${this.trader.name}`;
     } else if (this.atWheel) {
       text = this.raft.hasSailRig
@@ -947,7 +1076,8 @@ export class GameScene extends Phaser.Scene {
     ) {
       text = 'E — take the wheel';
     } else if (this.buildMode) {
-      text = 'Build: click water to extend · damaged tile to repair · plain tile to reinforce';
+      const wood = this.inventory.countOf('wood');
+      text = `Build (${wood} wood): plank ${RaftConfig.woodPerTile} · repair ${RaftConfig.repairWoodCost} · reinforce ${RaftConfig.upgradeWoodCost}`;
     } else {
       const stack = this.inventory.selectedStack();
       if (!this.combat.oarSelected && stack && ItemRegistry.get(stack.itemId).food) {
@@ -1196,6 +1326,7 @@ export class GameScene extends Phaser.Scene {
       if (this.gameEnded) return;
       this.gameEnded = true;
       AudioManager.instance.stopRiver();
+      MusicManager.stopAll();
       const stats: RunStats = {
         enemiesKilled: this.enemies.killed,
         tilesBuilt: this.raft.tilesBuiltTotal,
@@ -1528,6 +1659,7 @@ export class GameScene extends Phaser.Scene {
     this.gameEnded = true;
     this.sfx('game-over');
     AudioManager.instance.stopRiver();
+    MusicManager.stopAll();
     const stats: RunStats = {
       enemiesKilled: this.enemies.killed,
       tilesBuilt: this.raft.tilesBuiltTotal,

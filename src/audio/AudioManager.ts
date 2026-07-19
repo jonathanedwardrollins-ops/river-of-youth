@@ -41,6 +41,8 @@ export class AudioManager {
   private riverGain: GainNode | null = null;
   volume = 0.6;
   muted = false;
+  /** Notified when mute/volume change (the music bed listens). */
+  onSettingsChanged?: () => void;
 
   /** Must be called from a user gesture (menu click) to unlock audio. */
   unlock(): void {
@@ -57,11 +59,13 @@ export class AudioManager {
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    this.onSettingsChanged?.();
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
     if (this.master) this.master.gain.value = m ? 0 : this.volume;
+    this.onSettingsChanged?.();
   }
 
   toggleMute(): boolean {

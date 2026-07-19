@@ -10,6 +10,13 @@ export class PreloadScene extends Phaser.Scene {
     super('Preload');
   }
 
+  preload(): void {
+    // The only real assets: the three music beds.
+    this.load.audio('music-day', 'audio/day-song.mp3');
+    this.load.audio('music-night', 'audio/night-song.mp3');
+    this.load.audio('music-shop', 'audio/shop-song.mp3');
+  }
+
   create(): void {
     generateAllTextures(this, this.registry.get('seed') as number);
     this.createAnims();

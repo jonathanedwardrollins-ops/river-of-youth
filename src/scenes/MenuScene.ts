@@ -44,8 +44,8 @@ export class MenuScene extends Phaser.Scene {
     this.add.image(120, 150, 'lilypad');
     this.add.image(390, 90, 'lilypad');
 
-    // Raft vignette with the explorer.
-    const raft = this.add.container(200, 120);
+    // Raft vignette with the explorer (off to the side of the menu column).
+    const raft = this.add.container(92, 150);
     for (const [gx, gy] of [
       [0, 0],
       [1, 0],
@@ -78,38 +78,48 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.tweens.add({ targets: title, y: 50, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
 
-    // PLAY reveals the mode choice: two adventures (they end at the
-    // Fountain, mile 100) and an endless voyage that only gets meaner.
-    const playBtn = this.makeButton(GAME_WIDTH / 2, 150, 'PLAY', () => {
-      AudioManager.instance.unlock();
-      AudioManager.instance.play('click');
-      playBtn.setVisible(false);
-      const easy = this.makeButton(GAME_WIDTH / 2 - 88, 150, 'EASY', () => this.startGame('easy'));
-      const hard = this.makeButton(GAME_WIDTH / 2, 150, 'HARD', () => this.startGame('hard'));
-      const endless = this.makeButton(GAME_WIDTH / 2 + 92, 150, 'ENDLESS', () => this.startGame('hard', true));
-      easy.setStyle({ backgroundColor: '#4d6a2e' });
-      hard.setStyle({ backgroundColor: '#7a3a2e' });
-      endless.setStyle({ backgroundColor: '#3a3a6a' });
+    // Three voyages, laid out plainly — no hidden sub-menus.
+    const mkVoyage = (y: number, label: string, caption: string, bg: string, cb: () => void) => {
+      const btn = this.makeButton(GAME_WIDTH / 2 - 40, y, label, () => {
+        AudioManager.instance.unlock();
+        cb();
+      });
+      btn.setStyle({ backgroundColor: bg, fixedWidth: 150, align: 'center' });
+      btn.setOrigin(0.5);
       this.add
-        .text(GAME_WIDTH / 2, 168, 'adventures end at the Fountain (mile 100) · endless never does', {
+        .text(GAME_WIDTH / 2 + 44, y, caption, {
           fontFamily: 'monospace',
           fontSize: '7px',
           color: '#b3a686',
           stroke: '#241c12',
           strokeThickness: 2
         })
-        .setOrigin(0.5);
-    });
-    this.makeButton(GAME_WIDTH / 2, 178, 'CONTROLS', () => {
+        .setOrigin(0, 0.5);
+      return btn;
+    };
+    mkVoyage(140, 'EASY VOYAGE', 'a gentler river · ends at\nthe Fountain, mile 100', '#4d6a2e', () =>
+      this.startGame('easy')
+    );
+    mkVoyage(166, 'HARD VOYAGE', 'the river as it truly is ·\nends at the Fountain', '#7a3a2e', () =>
+      this.startGame('hard')
+    );
+    mkVoyage(192, 'ENDLESS', 'no fountain, no mercy —\nnights climb forever', '#3a3a6a', () =>
+      this.startGame('hard', true)
+    );
+
+    // Utility row, side by side beneath the voyages.
+    const controlsBtn = this.makeButton(GAME_WIDTH / 2 - 58, 222, 'CONTROLS', () => {
       AudioManager.instance.unlock();
       AudioManager.instance.play('click');
       this.toggleControls();
     });
-    this.makeButton(GAME_WIDTH / 2, 206, 'SETTINGS', () => {
+    controlsBtn.setStyle({ fontSize: '9px' });
+    const settingsBtn = this.makeButton(GAME_WIDTH / 2 + 58, 222, 'SETTINGS', () => {
       AudioManager.instance.unlock();
       AudioManager.instance.play('click');
       this.toggleSettings();
     });
+    settingsBtn.setStyle({ fontSize: '9px' });
 
     this.add
       .text(GAME_WIDTH / 2, GAME_HEIGHT - 12, 'a rough-cut prototype — expect splinters', {

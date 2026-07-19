@@ -20,9 +20,12 @@ npm run preview  # serve the production build locally
 npm test         # unit tests (vitest)
 ```
 
-Requires Node 18+. No backend, no accounts, no external assets — every sprite
-and sound is generated procedurally at boot (pixel maps + WebAudio synthesis),
-palette-matched to the reference sheets in `RoY Assets/`.
+Requires Node 18+. No backend, no accounts. Every sprite and sound effect is
+generated procedurally at boot (pixel maps + WebAudio synthesis),
+palette-matched to the reference sheets in `RoY Assets/`. The only real
+assets are three music beds in `public/audio/`: a day song, a night song,
+and a shop song that cuts in while trading (the phase music resumes where
+it left off when you're done).
 
 ## Controls
 
@@ -91,7 +94,13 @@ palette-matched to the reference sheets in `RoY Assets/`.
   upgradeable armor (hat +health, shirt padding, shoes speed), masts,
   sails, cannons, auto crossbows, lanterns, cannonball bundles and hull
   plating. Both buy anything. The world **pauses** while you trade.
-  Arrows and cannonballs stack **100 deep** per slot; planks cost 3 wood.
+  Arrows and cannonballs stack **100 deep** per slot; planks cost 3 wood
+  (you start with 6). **Buying a ship structure drops you straight into
+  placement**: the shop steps aside, the world stays frozen, you click a
+  plank to set it down, and the shop reopens. Structures never touch your
+  inventory. In build mode the preview color tells the whole story: green
+  = build, yellow = repair, blue = reinforce, orange = right spot but not
+  enough wood, red = invalid.
 - Arrows **pierce** and fly **exactly where the mouse points**. Deck guns
   guard close waters only (a few tiles out, never at the shore) and fire
   cannonballs — or coconuts, at reduced punch.

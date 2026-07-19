@@ -16,8 +16,8 @@ import { InventoryManager } from '../src/systems/InventoryManager';
 import { RaftGrid } from '../src/raft/RaftGrid';
 
 describe('economy tuning', () => {
-  it('starts with only 2 wood', () => {
-    expect(StartingLoadout.wood).toBe(2);
+  it('starts with enough wood for two planks at the 3-wood price', () => {
+    expect(StartingLoadout.wood).toBeGreaterThanOrEqual(2 * 3);
   });
 
   it('wood costs 3 and sells for 2', () => {

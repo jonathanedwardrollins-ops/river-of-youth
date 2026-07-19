@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
 import { AudioManager } from '../audio/AudioManager';
+import { MusicManager } from '../audio/MusicManager';
 import { C } from '../gfx/Palette';
 
 /** Pause overlay: resume / controls / restart / menu / audio. */
@@ -50,6 +51,7 @@ export class PauseScene extends Phaser.Scene {
     });
     mkBtn(151, 'MAIN MENU', () => {
       AudioManager.instance.stopRiver();
+      MusicManager.stopAll();
       this.scene.stop('UI');
       this.scene.stop('Game');
       this.scene.stop();
