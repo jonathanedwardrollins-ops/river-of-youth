@@ -95,12 +95,17 @@ it left off when you're done).
   sails, cannons, auto crossbows, lanterns, cannonball bundles and hull
   plating. Both buy anything. The world **pauses** while you trade.
   Arrows and cannonballs stack **100 deep** per slot; planks cost 3 wood
-  (you start with 6). **Buying a ship structure drops you straight into
-  placement**: the shop steps aside, the world stays frozen, you click a
-  plank to set it down, and the shop reopens. Structures never touch your
-  inventory. In build mode the preview color tells the whole story: green
-  = build, yellow = repair, blue = reinforce, orange = right spot but not
-  enough wood, red = invalid.
+  (you start with 6). The shop has two parlors: **⚓ Upgrade Boat** opens
+  a live shipyard — a grid view of your ship where you lay new planks,
+  **pick up and re-lay planks** (cargo and fittings ride along; moves
+  that would split the ship are refused), re-seat cannons and lanterns,
+  and buy fittings straight onto a plank of your choice. **🛡 Upgrade
+  Armor** is the fitting room: hat, shirt and shoes in three tiers each,
+  modeled live by your explorer — and the gear shows on your sprite
+  in-world too (leather hood, chain shirt, gilded boots…). In build mode
+  the preview color tells the whole story: green = build, yellow =
+  repair, blue = reinforce, orange = right spot but not enough wood,
+  red = invalid.
 - Arrows **pierce** and fly **exactly where the mouse points**. Deck guns
   guard close waters only (a few tiles out, never at the shore) and fire
   cannonballs — or coconuts, at reduced punch.

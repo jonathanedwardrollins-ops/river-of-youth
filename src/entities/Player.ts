@@ -31,6 +31,8 @@ export class Player {
   damageTakenMult = 1;
   /** Dev-mode cheat: treat water as solid ground. */
   walkOnWater = false;
+  /** Armor look suffix ('' = unarmored); selects the recolored sprite set. */
+  private skinSuffix = '';
   /** Armor effects (set via applyArmor). */
   private armorReduction = 0;
   private armorSpeedMult = 1;
@@ -141,7 +143,7 @@ export class Player {
 
     const moving = input.moveX !== 0 || input.moveY !== 0;
     if (this.state === 'swim') {
-      this.sprite.play('player-swim', true);
+      this.sprite.play(`player-swim${this.skinSuffix}`, true);
       return;
     }
     const dir =
@@ -152,10 +154,19 @@ export class Player {
           : this.facing === 'right'
             ? 'side'
             : 'side-l';
-    if (moving) this.sprite.play(`player-${dir}-walk`, true);
+    if (moving) this.sprite.play(`player-${dir}-walk${this.skinSuffix}`, true);
     else {
       this.sprite.anims.stop();
-      this.sprite.setTexture(`player-${dir}`, 0);
+      this.sprite.setTexture(`player-${dir}${this.skinSuffix}`, 0);
+    }
+  }
+
+  /** Swaps to a (pre-generated) armor look. */
+  setSkin(suffix: string): void {
+    this.skinSuffix = suffix;
+    if (!this.dead) {
+      this.sprite.anims.stop();
+      this.sprite.setTexture(`player-down${suffix}`, 0);
     }
   }
 

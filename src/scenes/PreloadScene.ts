@@ -33,10 +33,8 @@ export class PreloadScene extends Phaser.Scene {
         repeat
       });
     };
-    for (const dir of ['down', 'up', 'side', 'side-l']) {
-      mk(`player-${dir}-walk`, `player-${dir}`, [1, 0, 2, 0], 8);
-    }
-    mk('player-swim', 'player-swim', [0, 1], 4);
+    // (Player animations are registered alongside their textures in
+    // generatePlayerSet — including recolored armor looks.)
     mk('piranha-swim', 'piranha', [0, 1], 6);
     mk('piranha-bite', 'piranha', [2, 0], 8, 0);
     mk('mosquito-fly', 'mosquito', [0, 1], 14);

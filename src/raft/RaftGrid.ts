@@ -76,6 +76,54 @@ export class RaftGrid {
     return true;
   }
 
+  /** Could this tile be lifted without splitting the ship in two? */
+  canRemoveWithoutSplit(x: number, y: number): boolean {
+    if (!this.has(x, y)) return false;
+    if (this.count === 1) return false; // the last plank stays
+    const remaining = new Set(
+      this.all()
+        .filter((t) => !(t.x === x && t.y === y))
+        .map((t) => cellKey(t.x, t.y))
+    );
+    // Flood from any survivor; all survivors must connect.
+    const start = remaining.values().next().value as string;
+    const seen = new Set([start]);
+    const stack = [start];
+    while (stack.length) {
+      const [cx, cy] = stack.pop()!.split(',').map(Number);
+      for (const [dx, dy] of ORTHO) {
+        const nk = cellKey(cx + dx, cy + dy);
+        if (remaining.has(nk) && !seen.has(nk)) {
+          seen.add(nk);
+          stack.push(nk);
+        }
+      }
+    }
+    return seen.size === remaining.size;
+  }
+
+  /**
+   * Lifts a plank and re-lays it elsewhere, keeping its health and level.
+   * The move must neither split the ship nor leave the plank unattached.
+   */
+  moveTile(fx: number, fy: number, tx: number, ty: number): boolean {
+    const tile = this.get(fx, fy);
+    if (!tile || this.has(tx, ty)) return false;
+    if (!this.canRemoveWithoutSplit(fx, fy)) return false;
+    // The target must touch the ship *excluding* the plank being moved.
+    const touchesOther = ORTHO.some(([dx, dy]) => {
+      const nx = tx + dx;
+      const ny = ty + dy;
+      return this.has(nx, ny) && !(nx === fx && ny === fy);
+    });
+    if (!touchesOther) return false;
+    this.tiles.delete(cellKey(fx, fy));
+    const moved: RaftTileData = { x: tx, y: ty, health: tile.health, maxHealth: tile.maxHealth, level: tile.level };
+    this.tiles.set(cellKey(tx, ty), moved);
+    if (this.core.x === fx && this.core.y === fy) this.core = { x: tx, y: ty };
+    return true;
+  }
+
   /** Upgrades a plain tile to reinforced planks. Returns false if already upgraded. */
   upgradeTile(x: number, y: number, newMaxHealth: number): boolean {
     const tile = this.get(x, y);

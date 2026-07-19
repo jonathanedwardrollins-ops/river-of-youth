@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
-import { MAX_SLOTS } from '../config/BalanceConfig';
+import { ArmorConfig, MAX_SLOTS, RaftConfig } from '../config/BalanceConfig';
+import { BOAT_STOCK } from '../systems/TradeLogic';
 import { eventBus, GameEvent } from '../core/EventBus';
 import { ItemRegistry } from '../items/ItemRegistry';
 import { RecipeRegistry } from '../items/RecipeRegistry';
@@ -34,6 +35,12 @@ export class UIScene extends Phaser.Scene {
   private oarSlot!: { bg: Phaser.GameObjects.Rectangle; icon: Phaser.GameObjects.Image };
   private toastY = 60;
   private shopPanel?: Phaser.GameObjects.Container;
+  /** Which page of the shop is showing. */
+  private shopView: 'main' | 'boat' | 'armor' = 'main';
+  /** Shipyard selection: a plank or structure picked up to move. */
+  private boatSel: { kind: 'plank' | 'structure'; gx: number; gy: number } | null = null;
+  /** Shipyard pending purchase awaiting a target plank. */
+  private boatBuying: { defId: string; label: string; price: number } | null = null;
   private devPanel?: Phaser.GameObjects.Container;
   private warnGfx!: Phaser.GameObjects.Graphics;
   private bossBar?: { bg: Phaser.GameObjects.Rectangle; fill: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
@@ -107,6 +114,7 @@ export class UIScene extends Phaser.Scene {
       this.coinText.setText(`⛁ ${coins} coins`);
       this.refreshShop();
     });
+    on<{ tiles: number }>(GameEvent.RaftChanged, () => this.refreshShop());
     on<InventorySnapshot & { oarSelected: boolean }>(GameEvent.InventoryChanged, (snap) => {
       this.refreshHotbar(snap);
       this.refreshShop();
@@ -298,6 +306,9 @@ export class UIScene extends Phaser.Scene {
 
   private openShop(name: string): void {
     this.closeShop();
+    this.shopView = 'main';
+    this.boatSel = null;
+    this.boatBuying = null;
     const panel = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2).setDepth(30);
     this.shopPanel = panel;
     this.buildShopContents(panel, name);
@@ -310,81 +321,112 @@ export class UIScene extends Phaser.Scene {
     this.buildShopContents(this.shopPanel, name);
   }
 
+  private switchShopView(view: 'main' | 'boat' | 'armor'): void {
+    this.shopView = view;
+    this.boatSel = null;
+    this.boatBuying = null;
+    this.game_.sfx('click');
+    this.refreshShop();
+  }
+
   private buildShopContents(panel: Phaser.GameObjects.Container, name: string): void {
     const W = 460;
     const H = 250;
-    const ROW = 13;
     const bg = this.add
       .rectangle(0, 0, W, H, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.97)
       .setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(C.outline).color);
     panel.add(bg);
-    panel.add(
-      this.add
-        .text(0, -H / 2 + 10, `${name.toUpperCase()}'S RIVERSIDE GOODS`, { ...FONT, fontSize: '10px', color: PAPER })
-        .setOrigin(0.5)
-    );
+    const title =
+      this.shopView === 'boat'
+        ? `${name.toUpperCase()}'S SHIPYARD — UPGRADE BOAT`
+        : this.shopView === 'armor'
+          ? `${name.toUpperCase()}'S OUTFITTING — UPGRADE ARMOR`
+          : `${name.toUpperCase()}'S RIVERSIDE GOODS`;
+    panel.add(this.add.text(0, -H / 2 + 10, title, { ...FONT, fontSize: '10px', color: PAPER }).setOrigin(0.5));
     panel.add(
       this.add
         .text(0, -H / 2 + 22, this.game_.trader.greeting(), { ...FONT, fontSize: '7px', color: '#b3a686' })
         .setOrigin(0.5)
     );
-    panel.add(
-      this.add
-        .text(0, -H / 2 + 32, `★ ${this.game_.trader.personality.specialty}`, {
+    if (this.shopView !== 'main') {
+      const back = this.add
+        .text(-W / 2 + 12, -H / 2 + 9, '< BACK', {
           ...FONT,
-          fontSize: '7px',
+          fontSize: '9px',
           color: '#e8bf5e'
         })
+        .setInteractive({ useHandCursor: true });
+      back.on('pointerdown', () => this.switchShopView('main'));
+      panel.add(back);
+    }
+
+    if (this.shopView === 'boat') this.buildBoatView(panel, W, H);
+    else if (this.shopView === 'armor') this.buildArmorView(panel, W, H);
+    else this.buildMainView(panel, W, H);
+
+    // Coins + close, shared across views.
+    panel.add(
+      this.add
+        .text(0, H / 2 - 12, `coins: ${this.game_.coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' })
         .setOrigin(0.5)
     );
+    const close = this.add
+      .text(W / 2 - 12, -H / 2 + 10, 'X', {
+        ...FONT,
+        fontSize: '10px',
+        color: PAPER,
+        backgroundColor: '#a83a2e',
+        padding: { x: 3, y: 1 }
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    close.on('pointerdown', () => this.game_.closeTrader());
+    panel.add(close);
+  }
 
+  /** Main counter: consumables, weapons, ammo, selling, crafting, menus. */
+  private buildMainView(panel: Phaser.GameObjects.Container, W: number, H: number): void {
+    const ROW = 13;
     const inv = this.game_.inventory;
     const coins = this.game_.coins;
 
-    // BUY: the full catalog in two columns (armor rows price the next level).
-    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 40, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
-    const COL_W = 148;
+    // BUY: single column of goods.
+    panel.add(this.add.text(-W / 2 + 12, -H / 2 + 36, 'BUY', { ...FONT, fontSize: '8px', color: '#90ff70' }));
     this.game_.trader.stock.forEach((s, i) => {
-      const col = Math.floor(i / 9);
-      const colX = -W / 2 + 12 + col * COL_W;
-      const y = -H / 2 + 52 + (i % 9) * ROW;
-      let label = s.label;
-      let price = s.price;
-      let maxed = false;
-      if (s.special === 'armor-hat' || s.special === 'armor-shirt' || s.special === 'armor-shoes') {
-        const slot = s.special.slice(6) as 'hat' | 'shirt' | 'shoes';
-        const lvl = this.game_.armor[slot];
-        if (lvl >= 3) {
-          label = `${s.label} Lv${lvl} (max)`;
-          maxed = true;
-        } else {
-          label = `${s.label} Lv${lvl}→${lvl + 1}`;
-          price = this.game_.armorPrice(slot);
-        }
-      }
-      panel.add(this.add.image(colX + 6, y, s.icon).setScale(0.9));
+      const y = -H / 2 + 48 + i * ROW;
+      panel.add(this.add.image(-W / 2 + 18, y, s.icon).setScale(0.9));
       panel.add(
-        this.add.text(colX + 16, y - 4, maxed ? label : `${label} — ${price}c`, {
-          ...FONT,
-          fontSize: '7px',
-          color: PAPER
-        })
+        this.add.text(-W / 2 + 28, y - 4, `${s.label} — ${s.price}c`, { ...FONT, fontSize: '7px', color: PAPER })
       );
-      const canBuy = !maxed && coins >= price;
+      const canBuy = coins >= s.price;
       const btn = this.add
-        .text(colX + 116, y - 5, maxed ? ' — ' : '[buy]', {
-          ...FONT,
-          fontSize: '8px',
-          color: canBuy ? '#90ff70' : '#666'
-        })
+        .text(-W / 2 + 128, y - 5, '[buy]', { ...FONT, fontSize: '8px', color: canBuy ? '#90ff70' : '#666' })
         .setInteractive({ useHandCursor: canBuy });
       btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'buy', stockKey: s.key }));
       panel.add(btn);
     });
 
-    // SELL column (right side)
-    const SELL_X = -W / 2 + 12 + 2 * COL_W;
-    panel.add(this.add.text(SELL_X, -H / 2 + 40, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
+    // The two upgrade parlors.
+    const mkDoor = (y: number, label: string, color: string, view: 'boat' | 'armor') => {
+      const door = this.add
+        .text(W / 2 - 100, y, label, {
+          ...FONT,
+          fontSize: '9px',
+          color: '#241c12',
+          backgroundColor: color,
+          padding: { x: 8, y: 4 }
+        })
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true });
+      door.on('pointerdown', () => this.switchShopView(view));
+      panel.add(door);
+    };
+    mkDoor(-H / 2 + 44, '⚓ UPGRADE BOAT', '#7fa3b0', 'boat');
+    mkDoor(-H / 2 + 68, '🛡 UPGRADE ARMOR', '#c9942e', 'armor');
+
+    // SELL column (middle)
+    const SELL_X = -W / 2 + 160;
+    panel.add(this.add.text(SELL_X, -H / 2 + 36, 'SELL', { ...FONT, fontSize: '8px', color: '#e8bf5e' }));
     const sellable = inv.slots
       .map((s, idx) => ({ s, idx }))
       .filter((e) => e.s)
@@ -433,22 +475,196 @@ export class UIScene extends Phaser.Scene {
       btn.on('pointerdown', () => eventBus.emit(GameEvent.TradeAction, { kind: 'craft', recipeId: recipe.id }));
       panel.add(btn);
     });
+  }
 
+  /** Upgrade Boat: a live shipyard grid — place, move, and buy fittings. */
+  private buildBoatView(panel: Phaser.GameObjects.Container, W: number, H: number): void {
+    const gs = this.game_;
+    const grid = gs.raft.grid;
+    const b = grid.bounds();
+    const cols = b.maxX - b.minX + 3;
+    const rows = b.maxY - b.minY + 3;
+    const cell = Math.max(12, Math.min(22, Math.floor(280 / cols), Math.floor(150 / rows)));
+    const gridW = cols * cell;
+    const gridH = rows * cell;
+    const ox = -W / 2 + 24 + Math.max(0, (300 - gridW) / 2);
+    const oy = -H / 2 + 44 + Math.max(0, (156 - gridH) / 2);
+
+    for (let gx = b.minX - 1; gx <= b.maxX + 1; gx++) {
+      for (let gy = b.minY - 1; gy <= b.maxY + 1; gy++) {
+        const px = ox + (gx - b.minX + 1) * cell + cell / 2;
+        const py = oy + (gy - b.minY + 1) * cell + cell / 2;
+        const tile = grid.get(gx, gy);
+        const key = `${gx},${gy}`;
+        const inst = gs.raft.structures.at(key);
+        const selected = this.boatSel && this.boatSel.gx === gx && this.boatSel.gy === gy;
+        // Cell backing (water or plank)
+        const backing = this.add
+          .rectangle(px, py, cell - 1, cell - 1, tile ? 0x000000 : 0x1b3a50, tile ? 0 : 0.55)
+          .setStrokeStyle(1, selected ? 0xe8bf5e : 0x241c12, selected ? 1 : 0.5)
+          .setInteractive({ useHandCursor: true });
+        backing.on('pointerdown', () => this.onBoatCellClick(gx, gy));
+        panel.add(backing);
+        if (tile) {
+          const frame = tile.health / tile.maxHealth > 0.75 ? 0 : tile.health / tile.maxHealth > 0.5 ? 1 : tile.health / tile.maxHealth > 0.25 ? 2 : 3;
+          const img = this.add
+            .image(px, py, tile.level >= 1 ? 'raft-tile-strong' : 'raft-tile', frame)
+            .setDisplaySize(cell - 2, cell - 2);
+          panel.add(img);
+          if (inst) {
+            const s = this.add.image(px, py, inst.def.sprite);
+            const scale = Math.min((cell - 4) / s.width, (cell - 4) / s.height);
+            s.setScale(scale);
+            panel.add(s);
+          }
+          if (selected) {
+            panel.add(this.add.rectangle(px, py, cell - 1, cell - 1).setStrokeStyle(2, 0xe8bf5e, 1));
+          }
+          // Re-add a click layer above the art.
+          const hit = this.add.rectangle(px, py, cell - 1, cell - 1, 0, 0).setInteractive({ useHandCursor: true });
+          hit.on('pointerdown', () => this.onBoatCellClick(gx, gy));
+          panel.add(hit);
+        }
+      }
+    }
+
+    // Fittings for sale, right column.
+    const SHOP_X = W / 2 - 138;
+    panel.add(this.add.text(SHOP_X, -H / 2 + 36, 'FITTINGS', { ...FONT, fontSize: '8px', color: '#90ff70' }));
+    BOAT_STOCK.forEach((s, i) => {
+      const y = -H / 2 + 50 + i * 15;
+      panel.add(this.add.image(SHOP_X + 6, y, s.icon).setScale(0.9));
+      const pending = !!s.structureId && this.boatBuying?.defId === s.structureId;
+      panel.add(
+        this.add.text(SHOP_X + 16, y - 4, `${s.label} — ${s.price}c`, {
+          ...FONT,
+          fontSize: '7px',
+          color: pending ? '#e8bf5e' : PAPER
+        })
+      );
+      const canBuy = gs.coins >= s.price;
+      const btn = this.add
+        .text(SHOP_X + 104, y - 5, pending ? '[cancel]' : '[buy]', {
+          ...FONT,
+          fontSize: '8px',
+          color: pending ? '#e8bf5e' : canBuy ? '#90ff70' : '#666'
+        })
+        .setInteractive({ useHandCursor: canBuy || pending });
+      btn.on('pointerdown', () => {
+        if (s.special === 'hull-plating') {
+          gs.buyHullPlating(s.price);
+        } else if (pending) {
+          this.boatBuying = null;
+          this.refreshShop();
+        } else if (canBuy && s.structureId) {
+          this.boatSel = null;
+          this.boatBuying = { defId: s.structureId, label: s.label, price: s.price };
+          this.refreshShop();
+        }
+      });
+      panel.add(btn);
+    });
+
+    // Status line: what a click will do right now.
+    const wood = gs.inventory.countOf('wood');
+    const hint = this.boatBuying
+      ? `Click a plank to fit the ${this.boatBuying.label}`
+      : this.boatSel
+        ? this.boatSel.kind === 'structure'
+          ? 'Click a plank to move it there (click again to put down)'
+          : 'Click open water beside the ship to re-lay the plank'
+        : `Click water to lay a plank (${RaftConfig.woodPerTile} wood, have ${wood}) · click a fitting or plank to pick it up`;
     panel.add(
-      this.add.text(0, H / 2 - 14, `coins: ${coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' }).setOrigin(0.5)
+      this.add.text(0, H / 2 - 26, hint, { ...FONT, fontSize: '7px', color: '#e8bf5e' }).setOrigin(0.5)
     );
-    const close = this.add
-      .text(W / 2 - 12, -H / 2 + 10, 'X', {
-        ...FONT,
-        fontSize: '10px',
-        color: PAPER,
-        backgroundColor: '#a83a2e',
-        padding: { x: 3, y: 1 }
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    close.on('pointerdown', () => this.game_.closeTrader());
-    panel.add(close);
+  }
+
+  private onBoatCellClick(gx: number, gy: number): void {
+    const gs = this.game_;
+    const key = `${gx},${gy}`;
+    if (this.boatBuying) {
+      if (gs.purchaseStructureAt(this.boatBuying.defId, this.boatBuying.label, this.boatBuying.price, gx, gy)) {
+        this.boatBuying = null;
+      }
+      this.refreshShop();
+      return;
+    }
+    if (this.boatSel) {
+      const sel = this.boatSel;
+      if (sel.gx === gx && sel.gy === gy) {
+        this.boatSel = null; // put it back down
+      } else if (sel.kind === 'structure') {
+        if (gs.editorMoveStructure(`${sel.gx},${sel.gy}`, key)) this.boatSel = null;
+      } else {
+        if (gs.editorMovePlank(sel.gx, sel.gy, gx, gy)) this.boatSel = null;
+      }
+      this.refreshShop();
+      return;
+    }
+    if (gs.raft.structures.at(key)) {
+      this.boatSel = { kind: 'structure', gx, gy };
+    } else if (gs.raft.grid.has(gx, gy)) {
+      this.boatSel = { kind: 'plank', gx, gy };
+    } else {
+      gs.editorPlacePlank(gx, gy);
+    }
+    this.refreshShop();
+  }
+
+  /** Upgrade Armor: the fitting room, with the explorer modeling the gear. */
+  private buildArmorView(panel: Phaser.GameObjects.Container, W: number, H: number): void {
+    const gs = this.game_;
+    // The model: your current look, big.
+    panel.add(
+      this.add
+        .rectangle(-W / 2 + 70, 8, 96, 130, Phaser.Display.Color.HexStringToColor(C.uiWoodLight).color, 0.4)
+        .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.outline).color)
+    );
+    panel.add(this.add.image(-W / 2 + 70, 0, `player-down${gs.playerLookSuffix}`, 0).setScale(5));
+    panel.add(
+      this.add.text(-W / 2 + 70, 62, 'the explorer', { ...FONT, fontSize: '7px', color: '#b3a686' }).setOrigin(0.5)
+    );
+
+    const slots: Array<{ slot: 'hat' | 'shirt' | 'shoes'; icon: string; effect: string }> = [
+      { slot: 'hat', icon: 'armor-hat', effect: '+1 max health / level' },
+      { slot: 'shirt', icon: 'armor-shirt', effect: '-10% damage taken / level' },
+      { slot: 'shoes', icon: 'armor-shoes', effect: '+8% move speed / level' }
+    ];
+    slots.forEach(({ slot, icon, effect }, i) => {
+      const y = -H / 2 + 64 + i * 46;
+      const X = -W / 2 + 160;
+      const lvl = gs.armor[slot];
+      const look = ArmorConfig.looks[slot][lvl];
+      panel.add(this.add.image(X + 8, y, icon));
+      panel.add(
+        this.add.text(X + 22, y - 12, `${slot.toUpperCase()} — ${look.name}`, { ...FONT, fontSize: '8px', color: PAPER })
+      );
+      // Level pips
+      for (let p = 0; p < ArmorConfig.maxLevel; p++) {
+        panel.add(
+          this.add
+            .rectangle(X + 26 + p * 12, y + 2, 9, 5, p < lvl ? 0xc9942e : 0x241c12, 1)
+            .setStrokeStyle(1, 0x241c12)
+        );
+      }
+      panel.add(this.add.text(X + 22, y + 9, effect, { ...FONT, fontSize: '7px', color: '#b3a686' }));
+      const maxed = lvl >= ArmorConfig.maxLevel;
+      const price = maxed ? 0 : gs.armorPrice(slot);
+      const next = maxed ? null : ArmorConfig.looks[slot][lvl + 1];
+      const canBuy = !maxed && gs.coins >= price;
+      const btn = this.add
+        .text(W / 2 - 32, y - 2, maxed ? 'finest made' : `[${next!.name} — ${price}c]`, {
+          ...FONT,
+          fontSize: '8px',
+          color: maxed ? '#666' : canBuy ? '#90ff70' : '#666'
+        })
+        .setOrigin(1, 0.5)
+        .setInteractive({ useHandCursor: canBuy });
+      btn.on('pointerdown', () => {
+        if (canBuy) gs.buyArmor(slot);
+      });
+      panel.add(btn);
+    });
   }
 
   private closeShop(): void {

@@ -44,6 +44,7 @@ import { ItemRegistry } from '../items/ItemRegistry';
 import { AudioManager } from '../audio/AudioManager';
 import { MusicManager } from '../audio/MusicManager';
 import { C, hexInt } from '../gfx/Palette';
+import { generatePlayerSet } from '../gfx/TextureFactory';
 
 export interface RunStats {
   enemiesKilled: number;
@@ -467,6 +468,8 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     if (this.gameEnded) return;
+    // Music fades run on real time, even while the world is frozen.
+    MusicManager.update(Math.min(0.1, deltaMs / 1000));
     const dt = Math.min(0.05, deltaMs / 1000) * this.worldTimeScale;
     if (dt <= 0) {
       // World frozen (shop / structure placement) — the placement preview
@@ -799,6 +802,86 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // ------------------------------------------------------------ shipyard (Upgrade Boat menu)
+
+  /** Shipyard: lay a fresh plank (3 wood). Returns success. */
+  editorPlacePlank(gx: number, gy: number): boolean {
+    const wood = this.inventory.countOf('wood');
+    if (!this.raft.canPlaceAt(gx, gy, true)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, {
+        text:
+          this.raft.grid.count >= RaftConfig.maxTiles
+            ? `Ship is at max size (${RaftConfig.maxTiles})`
+            : 'Planks must touch the ship (no diagonals)'
+      });
+      return false;
+    }
+    if (wood < RaftConfig.woodPerTile) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: `Need ${RaftConfig.woodPerTile} wood — you have ${wood}` });
+      return false;
+    }
+    this.inventory.remove('wood', RaftConfig.woodPerTile);
+    this.raft.placeTile(gx, gy);
+    this.sfx('place');
+    return true;
+  }
+
+  /** Shipyard: lift a plank (cargo, structure and all) to a new spot. */
+  editorMovePlank(fx: number, fy: number, tx: number, ty: number): boolean {
+    if (!this.raft.grid.canRemoveWithoutSplit(fx, fy)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'Moving that plank would split the ship' });
+      return false;
+    }
+    if (!this.raft.movePlank(fx, fy, tx, ty)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'It must land in water, touching the ship' });
+      return false;
+    }
+    this.piles.refresh();
+    this.sfx('place');
+    return true;
+  }
+
+  /** Shipyard: re-seat a cannon/lantern/mast on another plank. */
+  editorMoveStructure(fromKey: string, toKey: string): boolean {
+    const inst = this.raft.structures.at(fromKey);
+    if (!inst) return false;
+    if (!this.raft.moveStructure(fromKey, toKey)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, {
+        text: inst.def.id === 'sailRig' ? 'The sail must hang on a mast' : 'That plank is taken'
+      });
+      return false;
+    }
+    this.sfx('place');
+    return true;
+  }
+
+  /** Shipyard: buy a structure straight onto a chosen plank. */
+  purchaseStructureAt(defId: string, label: string, price: number, gx: number, gy: number): boolean {
+    if (this.coins < price) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
+      return false;
+    }
+    if (!this.raft.canPlaceStructureAt(defId, gx, gy)) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, {
+        text: defId === 'sailRig' ? 'The sail must hang on a mast' : `The ${label} needs an empty plank`
+      });
+      return false;
+    }
+    this.coins -= price;
+    this.raft.placeStructure(defId, gx, gy);
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
+    this.sfx('place');
+    eventBus.emit(GameEvent.Toast, { text: `${label} fitted!` });
+    return true;
+  }
+
   /** Dev tool: conjure a structure and place it (no shop involved). */
   devPlaceStructure(defId: string, label: string): void {
     if (!this.devMode || this.placingStructure) return;
@@ -875,7 +958,27 @@ export class GameScene extends Phaser.Scene {
     return armorUpgradePrice(this.armor[slot]);
   }
 
-  private buyArmor(slot: 'hat' | 'shirt' | 'shoes'): void {
+  /** Regenerates + applies the explorer's armored look for current levels. */
+  private applyArmorVisuals(): void {
+    const { hat, shirt, shoes } = this.armor;
+    const suffix = hat || shirt || shoes ? `-a${hat}${shirt}${shoes}` : '';
+    if (suffix) {
+      generatePlayerSet(this, suffix, {
+        hat: ArmorConfig.looks.hat[hat],
+        shirt: ArmorConfig.looks.shirt[shirt],
+        boots: ArmorConfig.looks.shoes[shoes]
+      });
+    }
+    this.player.setSkin(suffix);
+  }
+
+  /** The player's current sprite-set suffix (armor menu preview uses it). */
+  get playerLookSuffix(): string {
+    const { hat, shirt, shoes } = this.armor;
+    return hat || shirt || shoes ? `-a${hat}${shirt}${shoes}` : '';
+  }
+
+  buyArmor(slot: 'hat' | 'shirt' | 'shoes'): void {
     if (this.armor[slot] >= ArmorConfig.maxLevel) {
       this.sfx('invalid');
       eventBus.emit(GameEvent.Toast, { text: `Your ${slot === 'shirt' ? 'shirt' : slot} is already the finest made` });
@@ -890,13 +993,15 @@ export class GameScene extends Phaser.Scene {
     this.coins -= price;
     this.armor[slot] += 1;
     this.player.applyArmor(this.armor.hat, this.armor.shirt, this.armor.shoes);
+    this.applyArmorVisuals();
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
     this.sfx('coin');
     const perk =
       slot === 'hat' ? '+1 max health' : slot === 'shirt' ? 'sturdier against bites' : 'quicker on your feet';
     eventBus.emit(GameEvent.Toast, { text: `${slot[0].toUpperCase()}${slot.slice(1)} Lv${this.armor[slot]} — ${perk}` });
   }
 
-  private buyHullPlating(price: number): void {
+  buyHullPlating(price: number): void {
     const plain = this.raft.grid.all().filter((t) => t.level === 0);
     if (plain.length === 0) {
       this.sfx('invalid');

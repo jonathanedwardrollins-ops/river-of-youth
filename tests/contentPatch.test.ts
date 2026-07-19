@@ -49,10 +49,39 @@ describe('the two brothers', () => {
     }
   });
 
-  it('both brothers now carry the full catalog', () => {
-    const full = ['cannon', 'balls5', 'balls10', 'mast', 'sail', 'plating', 'sword', 'bow', 'arrows5', 'arrows10', 'armor-hat'];
-    expect(keys(blaine)).toEqual(expect.arrayContaining(full));
-    expect(keys(thayne)).toEqual(expect.arrayContaining(full));
+  it('both brothers carry the same counter goods; ship parts live in the boat menu', async () => {
+    const counter = ['wood', 'food', 'hatchet', 'sword', 'bow', 'arrows5', 'arrows10', 'balls5', 'balls10'];
+    expect(keys(blaine)).toEqual(expect.arrayContaining(counter));
+    expect(keys(thayne)).toEqual(expect.arrayContaining(counter));
+    const { BOAT_STOCK } = await import('../src/systems/TradeLogic');
+    const boatKeys = BOAT_STOCK.map((e) => e.key);
+    expect(boatKeys).toEqual(expect.arrayContaining(['cannon', 'autoxbow', 'lantern', 'mast', 'sail', 'plating']));
+  });
+
+  it('shipyard: planks move without splitting the ship, cargo rules hold', async () => {
+    const { RaftGrid } = await import('../src/raft/RaftGrid');
+    // Line of three: core(0,0)-(1,0)-(2,0)
+    const g = new RaftGrid(0, 0, 10);
+    g.addTile(1, 0, 10);
+    g.addTile(2, 0, 10);
+    expect(g.canRemoveWithoutSplit(1, 0)).toBe(false); // middle would split
+    expect(g.canRemoveWithoutSplit(2, 0)).toBe(true); // end is safe
+    expect(g.moveTile(1, 0, 5, 5)).toBe(false); // split refused
+    expect(g.moveTile(2, 0, 0, 1)).toBe(true); // end wraps around
+    expect(g.has(0, 1)).toBe(true);
+    expect(g.count).toBe(3);
+    // Health and level ride along.
+    const g2 = new RaftGrid(0, 0, 10);
+    g2.addTile(1, 0, 10);
+    g2.upgradeTile(1, 0, 16);
+    g2.damageTile(1, 0, 4);
+    expect(g2.moveTile(1, 0, 0, 1)).toBe(true);
+    const moved = g2.get(0, 1)!;
+    expect(moved.level).toBe(1);
+    expect(moved.health).toBe(12);
+    // A lone plank never moves (it IS the ship).
+    const g3 = new RaftGrid(0, 0, 10);
+    expect(g3.moveTile(0, 0, 1, 0)).toBe(false);
   });
 
   it('arrows come in bundles: 5 for 3c, 10 for 5c', () => {
@@ -214,9 +243,9 @@ describe('bounties and the unlosable lantern', () => {
 
   it('first gun is affordable: surviving night 1 + bounties covers the crossbow', async () => {
     const { NightSurvivalConfig, BountyConfig } = await import('../src/config/BalanceConfig');
-    const { stockFor } = await import('../src/systems/TradeLogic');
-    const { TraderPersonalities, StartingLoadout } = await import('../src/config/BalanceConfig');
-    const xbow = stockFor(TraderPersonalities.Blaine).find((e) => e.key === 'autoxbow')!;
+    const { BOAT_STOCK } = await import('../src/systems/TradeLogic');
+    const { StartingLoadout } = await import('../src/config/BalanceConfig');
+    const xbow = BOAT_STOCK.find((e) => e.key === 'autoxbow')!;
     // Starting purse + night-1 survival pay + a gentle night's bounties.
     const nightPay = NightSurvivalConfig.baseCoins;
     const bounties = 2 * BountyConfig.coins.piranha + BountyConfig.coins.mosquito;

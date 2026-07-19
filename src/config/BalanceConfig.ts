@@ -428,7 +428,7 @@ export function traderForDay(day: number): string {
   return day % 2 === 1 ? 'Thayne' : 'Blaine';
 }
 
-/** Upgradeable personal armor sold by Thayne. */
+/** Upgradeable personal armor sold by the traders. */
 export const ArmorConfig = {
   maxLevel: 3,
   basePrice: 8,
@@ -438,7 +438,28 @@ export const ArmorConfig = {
   /** Shirt: 10% damage reduction per level. */
   shirtReductionPerLevel: 0.1,
   /** Shoes: +8% move speed per level. */
-  shoesSpeedPerLevel: 0.08
+  shoesSpeedPerLevel: 0.08,
+  /** Sprite colors per level (0 = unarmored look): worn on the explorer. */
+  looks: {
+    hat: [
+      { main: '#5d4426', hi: '#7a5c34', name: 'felt hat' },
+      { main: '#6b3a26', hi: '#8a5030', name: 'leather hood' },
+      { main: '#6f7a80', hi: '#9aa7ad', name: 'iron cap' },
+      { main: '#c9942e', hi: '#e8bf5e', name: 'gilded helm' }
+    ],
+    shirt: [
+      { main: '#d5c9a8', shadow: '#b0a483', name: 'linen shirt' },
+      { main: '#8a6d46', shadow: '#6e5636', name: 'leather jerkin' },
+      { main: '#9aa0a4', shadow: '#6f767b', name: 'chain shirt' },
+      { main: '#4a6a9a', shadow: '#33507a', name: 'captain’s coat' }
+    ],
+    shoes: [
+      { main: '#15110b', name: 'worn boots' },
+      { main: '#5d4426', name: 'trail boots' },
+      { main: '#6f7a80', name: 'iron-toed boots' },
+      { main: '#c9942e', name: 'gilded boots' }
+    ]
+  }
 };
 
 export const WorldGenConfig = {

@@ -750,17 +750,8 @@ const MOON = [
 export function generateAllTextures(scene: Phaser.Scene, seed: number): void {
   const rng = new Rng(seed ^ 0x9e3779b9);
 
-  // Player
-  addMapSheet(scene, 'player-down', [PLAYER_DOWN_IDLE, PLAYER_DOWN_WALK_A, PLAYER_DOWN_WALK_B], PLAYER_PAL);
-  addMapSheet(scene, 'player-up', [PLAYER_UP_IDLE, PLAYER_UP_WALK_A, PLAYER_UP_WALK_B], PLAYER_PAL);
-  addMapSheet(scene, 'player-side', [PLAYER_SIDE_IDLE, PLAYER_SIDE_WALK_A, PLAYER_SIDE_WALK_B], PLAYER_PAL);
-  addMapSheet(
-    scene,
-    'player-side-l',
-    [flipMap(PLAYER_SIDE_IDLE), flipMap(PLAYER_SIDE_WALK_A), flipMap(PLAYER_SIDE_WALK_B)],
-    PLAYER_PAL
-  );
-  addMapSheet(scene, 'player-swim', [PLAYER_SWIM_A, PLAYER_SWIM_B], { ...PLAYER_PAL, F: C.foam });
+  // Player (default look; armored looks are generated on demand)
+  generatePlayerSet(scene, '');
   addMapTexture(scene, 'player-dead', PLAYER_DEAD, PLAYER_PAL);
 
   // Creatures
@@ -1095,6 +1086,48 @@ function makeStructures(scene: Phaser.Scene): void {
     ctx.fillRect(5, 5, 2, 2);
     scene.textures.addCanvas('structure-autocrossbow', c);
   }
+}
+
+export interface PlayerLook {
+  hat?: { main: string; hi: string };
+  shirt?: { main: string; shadow: string };
+  boots?: { main: string };
+}
+
+/**
+ * Registers a full player sprite set (all directions, walk + swim) plus its
+ * animations under `player-*{suffix}`. Armor purchases recolor the explorer
+ * by generating a new suffixed set. Safe to call repeatedly.
+ */
+export function generatePlayerSet(scene: Phaser.Scene, suffix: string, look: PlayerLook = {}): void {
+  if (scene.textures.exists(`player-down${suffix}`)) return;
+  const pal: CharPalette = {
+    ...PLAYER_PAL,
+    h: look.hat?.main ?? PLAYER_PAL.h,
+    H: look.hat?.hi ?? PLAYER_PAL.H,
+    w: look.shirt?.main ?? PLAYER_PAL.w,
+    W: look.shirt?.shadow ?? PLAYER_PAL.W,
+    b: look.boots?.main ?? PLAYER_PAL.b
+  };
+  addMapSheet(scene, `player-down${suffix}`, [PLAYER_DOWN_IDLE, PLAYER_DOWN_WALK_A, PLAYER_DOWN_WALK_B], pal);
+  addMapSheet(scene, `player-up${suffix}`, [PLAYER_UP_IDLE, PLAYER_UP_WALK_A, PLAYER_UP_WALK_B], pal);
+  addMapSheet(scene, `player-side${suffix}`, [PLAYER_SIDE_IDLE, PLAYER_SIDE_WALK_A, PLAYER_SIDE_WALK_B], pal);
+  addMapSheet(
+    scene,
+    `player-side-l${suffix}`,
+    [flipMap(PLAYER_SIDE_IDLE), flipMap(PLAYER_SIDE_WALK_A), flipMap(PLAYER_SIDE_WALK_B)],
+    pal
+  );
+  addMapSheet(scene, `player-swim${suffix}`, [PLAYER_SWIM_A, PLAYER_SWIM_B], { ...pal, F: C.foam });
+  // Animations for this look.
+  const mk = (key: string, tex: string, frames: number[], frameRate: number, repeat = -1) => {
+    if (scene.anims.exists(key)) return;
+    scene.anims.create({ key, frames: frames.map((f) => ({ key: tex, frame: f })), frameRate, repeat });
+  };
+  for (const dir of ['down', 'up', 'side', 'side-l']) {
+    mk(`player-${dir}-walk${suffix}`, `player-${dir}${suffix}`, [1, 0, 2, 0], 8);
+  }
+  mk(`player-swim${suffix}`, `player-swim${suffix}`, [0, 1], 4);
 }
 
 // Water: 4 animation frames, streaks drift left.

@@ -265,6 +265,49 @@ export class RaftManager {
     return true;
   }
 
+  /**
+   * Shipyard move: lift a plank (with whatever stands on it) and re-lay it.
+   * Fails if it would split the ship, detach the plank, or leave water.
+   */
+  movePlank(fx: number, fy: number, tx: number, ty: number): boolean {
+    // Target must be open water like a fresh placement.
+    const c = this.cellCenter(tx, ty);
+    const corners = [
+      [c.x - TILE / 2 + 1, c.y - TILE / 2 + 1],
+      [c.x + TILE / 2 - 1, c.y - TILE / 2 + 1],
+      [c.x - TILE / 2 + 1, c.y + TILE / 2 - 1],
+      [c.x + TILE / 2 - 1, c.y + TILE / 2 - 1]
+    ];
+    if (!corners.every(([px, py]) => this.river.isWater(px, py))) return false;
+    if (!this.grid.moveTile(fx, fy, tx, ty)) return false;
+    // Whatever stood on the plank rides along.
+    const fromKey = cellKey(fx, fy);
+    const inst = this.structures.at(fromKey);
+    if (inst) {
+      this.structures.remove(fromKey);
+      const moved = this.structures.place(inst.def.id, cellKey(tx, ty));
+      moved.health = inst.health;
+    }
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
+  /** Shipyard move: re-seat a structure on another plank. */
+  moveStructure(fromKey: string, toKey: string): boolean {
+    const inst = this.structures.at(fromKey);
+    if (!inst || fromKey === toKey) return false;
+    const [tgx, tgy] = toKey.split(',').map(Number);
+    if (!this.grid.has(tgx, tgy)) return false;
+    if (!this.structures.canPlace(inst.def.id, toKey)) return false;
+    this.structures.remove(fromKey);
+    const moved = this.structures.place(inst.def.id, toKey);
+    moved.health = inst.health;
+    this.rebuildSprites();
+    this.onChanged?.();
+    return true;
+  }
+
   /** World-space center of the steering wheel, if the ship still has one. */
   wheelCenter(): { x: number; y: number } | null {
     const wheel = this.structures.findByDef('steeringWheel');
