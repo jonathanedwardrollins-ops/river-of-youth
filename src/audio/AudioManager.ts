@@ -37,12 +37,20 @@ export class AudioManager {
 
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private riverNoise: AudioBufferSourceNode | null = null;
-  private riverGain: GainNode | null = null;
-  volume = 0.6;
+  private rainNoise: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  /** Sound-effect volume (master gain for all synthesized SFX + rain). */
+  sfxVolume = 0.6;
+  /** Music bed volume (consumed by the MusicManager). */
+  musicVolume = 0.6;
   muted = false;
   /** Notified when mute/volume change (the music bed listens). */
   onSettingsChanged?: () => void;
+
+  /** Back-compat alias for the SFX volume. */
+  get volume(): number {
+    return this.sfxVolume;
+  }
 
   /** Must be called from a user gesture (menu click) to unlock audio. */
   unlock(): void {
@@ -56,15 +64,25 @@ export class AudioManager {
     this.master.connect(this.ctx.destination);
   }
 
-  setVolume(v: number): void {
-    this.volume = Math.max(0, Math.min(1, v));
-    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+  setSfxVolume(v: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, v));
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.sfxVolume;
     this.onSettingsChanged?.();
+  }
+
+  setMusicVolume(v: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    this.onSettingsChanged?.();
+  }
+
+  /** Back-compat: adjusts the SFX volume. */
+  setVolume(v: number): void {
+    this.setSfxVolume(v);
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : this.volume;
+    if (this.master) this.master.gain.value = m ? 0 : this.sfxVolume;
     this.onSettingsChanged?.();
   }
 
@@ -73,34 +91,36 @@ export class AudioManager {
     return this.muted;
   }
 
-  /** Gentle looping brown-noise wash under everything: the river. */
-  startRiver(): void {
-    if (!this.ctx || !this.master || this.riverNoise) return;
+  /** Soft rain hiss, played only while it's raining. */
+  startRain(): void {
+    if (!this.ctx || !this.master || this.rainNoise) return;
     const len = this.ctx.sampleRate * 2;
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      last = (last + 0.02 * white) / 1.02;
-      data[i] = last * 3.5;
-    }
-    this.riverNoise = this.ctx.createBufferSource();
-    this.riverNoise.buffer = buf;
-    this.riverNoise.loop = true;
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this.rainNoise = this.ctx.createBufferSource();
+    this.rainNoise.buffer = buf;
+    this.rainNoise.loop = true;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 500;
-    this.riverGain = this.ctx.createGain();
-    this.riverGain.gain.value = 0.14;
-    this.riverNoise.connect(filter).connect(this.riverGain).connect(this.master);
-    this.riverNoise.start();
+    filter.type = 'bandpass';
+    filter.frequency.value = 3200;
+    filter.Q.value = 0.6;
+    this.rainGain = this.ctx.createGain();
+    this.rainGain.gain.value = 0;
+    this.rainGain.gain.linearRampToValueAtTime(0.1, this.ctx.currentTime + 1.2);
+    this.rainNoise.connect(filter).connect(this.rainGain).connect(this.master);
+    this.rainNoise.start();
   }
 
-  stopRiver(): void {
-    this.riverNoise?.stop();
-    this.riverNoise?.disconnect();
-    this.riverNoise = null;
+  stopRain(): void {
+    if (!this.ctx || !this.rainNoise) return;
+    const noise = this.rainNoise;
+    this.rainGain?.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 1);
+    this.rainNoise = null;
+    setTimeout(() => {
+      noise.stop();
+      noise.disconnect();
+    }, 1200);
   }
 
   play(name: SfxName): void {

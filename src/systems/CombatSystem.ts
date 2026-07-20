@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ItemRegistry, OAR_WEAPON, WeaponStats } from '../items/ItemRegistry';
-import { HatchetConfig, PlayerConfig } from '../config/BalanceConfig';
+import { PlayerConfig } from '../config/BalanceConfig';
 import type { Player } from '../entities/Player';
 import type { InventoryManager } from './InventoryManager';
 import type { ProjectileManager } from '../entities/ProjectileManager';
@@ -13,17 +13,24 @@ export interface CombatHooks {
   onEnemyHit: (enemy: EnemyBase, dmg: number) => void;
   /** Melee swings can also chop standing trees. Returns true when one was struck. */
   onMeleeChop: (x: number, y: number, angle: number, stats: WeaponStats) => boolean;
+  /** Dynamite is lobbed by the scene (it owns the fuse + blast). */
+  onDeployDynamite: (aimX: number, aimY: number) => boolean;
   toast: (text: string) => void;
 }
 
 /**
- * Mouse-aimed weapon use. The permanent oar is the fallback weapon whenever
- * the selected slot holds nothing usable as a weapon (or the oar is
- * explicitly selected). Data-driven via WeaponStats.
+ * Mouse-aimed weapon use under the three-slot loadout: the permanent oar,
+ * one carried weapon (cycled with the 2 key), and food. Nothing is thrown
+ * any more except dynamite, which the scene detonates.
  */
 export class CombatSystem {
-  /** True when the dedicated oar slot is selected (Q / Tab). */
-  oarSelected = true;
+  /**
+   * The weapon the 2-slot currently holds (item id), or null when the oar
+   * slot is active / nothing is owned. Set by the scene.
+   */
+  activeWeaponId: string | null = null;
+  /** Landed hits before a hatchet breaks (difficulty-dependent). */
+  hatchetDurability = 50;
   private cooldown = 0;
 
   constructor(
@@ -34,20 +41,17 @@ export class CombatSystem {
     private hooks: CombatHooks
   ) {}
 
-  /** The weapon that would fire right now, given selection and state. */
-  effectiveWeapon(): { stats: WeaponStats; source: 'oar' | 'item'; itemId?: string } {
-    if (!this.oarSelected) {
-      const stack = this.inventory.selectedStack();
-      if (stack) {
-        const def = ItemRegistry.get(stack.itemId);
-        if (def.weapon) return { stats: def.weapon, source: 'item', itemId: def.id };
+  /** The stats that would be used right now. */
+  effectiveWeapon(): { stats: WeaponStats; itemId?: string } {
+    if (this.activeWeaponId && this.inventory.countOf(this.activeWeaponId) > 0) {
+      const def = ItemRegistry.get(this.activeWeaponId);
+      if (def.weapon) return { stats: def.weapon, itemId: def.id };
+      if (def.id === 'dynamite') {
+        // Pseudo-stats: cadence for the lob; the scene does the rest.
+        return { stats: { kind: 'melee', damage: 0, knockback: 0, cooldown: 0.8, range: 0 }, itemId: 'dynamite' };
       }
     }
-    return { stats: OAR_WEAPON, source: 'oar' };
-  }
-
-  get isOarActive(): boolean {
-    return this.effectiveWeapon().source === 'oar';
+    return { stats: OAR_WEAPON };
   }
 
   update(dt: number): void {
@@ -62,28 +66,23 @@ export class CombatSystem {
     let cooldown = stats.cooldown;
     if (swimming) cooldown /= PlayerConfig.swimAttackRateMult;
 
-    // Projectiles fly exactly where the mouse points; melee swings snap to
-    // the eight compass directions.
+    if (itemId === 'dynamite') {
+      if (this.hooks.onDeployDynamite(aimX, aimY)) this.cooldown = cooldown;
+      return;
+    }
+
     let angle = Math.atan2(aimY - this.player.y, aimX - this.player.x);
     if (swimming && stats.kind !== 'melee') {
       angle += (Math.random() - 0.5) * 2 * PlayerConfig.swimAimSpread;
     }
 
     if (stats.kind === 'melee') {
+      // Melee swings snap to the eight compass directions.
       const swingAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
       const hitSomething = this.melee(stats, swingAngle, swimming);
       if (itemId === 'hatchet' && hitSomething) this.wearHatchet();
-    } else if (stats.kind === 'thrown') {
-      if (!itemId) return;
-      const removed = this.inventory.remove(itemId, 1);
-      if (removed <= 0) return;
-      this.projectiles.fire(this.player.x, this.player.y, angle, stats, {
-        recoverAs: stats.recoverable ? itemId : undefined,
-        baitOnLand: itemId === 'food'
-      });
-      this.hooks.sfx('throw');
     } else {
-      // Ranged: consume ammo.
+      // Ranged: consume ammo; arrows fly exactly at the cursor.
       if (stats.ammo) {
         if (this.inventory.countOf(stats.ammo) <= 0) {
           this.hooks.toast(`No ${ItemRegistry.get(stats.ammo).name.toLowerCase()}s!`);
@@ -128,18 +127,18 @@ export class CombatSystem {
 
   /**
    * Hatchets dull with use: each landed hit chips the one in hand; when it
-   * breaks, the next hatchet in the stack (up to 5) comes out fresh.
+   * breaks, the next hatchet in the stack comes out fresh.
    */
   private wearHatchet(): void {
     const idx = this.inventory.slots.findIndex((s) => s && s.itemId === 'hatchet');
     if (idx < 0) return;
     const stack = this.inventory.slots[idx]!;
-    stack.durability = (stack.durability ?? HatchetConfig.durability) - 1;
+    stack.durability = (stack.durability ?? this.hatchetDurability) - 1;
     if (stack.durability <= 0) {
       this.inventory.removeFromSlot(idx, 1);
       const remaining = this.inventory.slots[idx];
       if (remaining && remaining.itemId === 'hatchet') {
-        remaining.durability = HatchetConfig.durability;
+        remaining.durability = this.hatchetDurability;
         this.hooks.toast('Hatchet broke — drawing a fresh one');
       } else {
         this.hooks.toast('Your last hatchet broke!');

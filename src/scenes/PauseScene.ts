@@ -50,7 +50,7 @@ export class PauseScene extends Phaser.Scene {
       this.scene.start('Game');
     });
     mkBtn(151, 'MAIN MENU', () => {
-      AudioManager.instance.stopRiver();
+      AudioManager.instance.stopRain();
       MusicManager.stopAll();
       this.scene.stop('UI');
       this.scene.stop('Game');
@@ -61,37 +61,39 @@ export class PauseScene extends Phaser.Scene {
       AudioManager.instance.toggleMute();
       audioBtn.setText(this.audioLabel());
     });
-    const volDown = this.add
-      .text(GAME_WIDTH / 2 - 60, 195, '-', { fontFamily: 'monospace', fontSize: '12px', color: '#d8cdae' })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    const volLabel = this.add
-      .text(GAME_WIDTH / 2, 195, this.volLabel(), { fontFamily: 'monospace', fontSize: '8px', color: '#b3a686' })
-      .setOrigin(0.5);
-    const volUp = this.add
-      .text(GAME_WIDTH / 2 + 60, 195, '+', { fontFamily: 'monospace', fontSize: '12px', color: '#d8cdae' })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    volDown.on('pointerdown', () => {
-      AudioManager.instance.setVolume(AudioManager.instance.volume - 0.1);
-      volLabel.setText(this.volLabel());
-      AudioManager.instance.play('click');
-    });
-    volUp.on('pointerdown', () => {
-      AudioManager.instance.setVolume(AudioManager.instance.volume + 0.1);
-      volLabel.setText(this.volLabel());
-      AudioManager.instance.play('click');
-    });
+
+    // Split volume rows: music and effects, adjusted independently.
+    const am = AudioManager.instance;
+    const mkVol = (y: number, label: string, get: () => number, set: (v: number) => void) => {
+      const volLabel = this.add
+        .text(GAME_WIDTH / 2, y, `${label} ${Math.round(get() * 10)}`, {
+          fontFamily: 'monospace',
+          fontSize: '8px',
+          color: '#b3a686'
+        })
+        .setOrigin(0.5);
+      const mkStep = (x: number, sym: string, d: number) => {
+        const b = this.add
+          .text(x, y, sym, { fontFamily: 'monospace', fontSize: '12px', color: '#d8cdae' })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true });
+        b.on('pointerdown', () => {
+          set(Math.max(0, Math.min(1, get() + d)));
+          volLabel.setText(`${label} ${Math.round(get() * 10)}`);
+          am.play('click');
+        });
+      };
+      mkStep(GAME_WIDTH / 2 - 60, '-', -0.1);
+      mkStep(GAME_WIDTH / 2 + 60, '+', 0.1);
+    };
+    mkVol(193, 'music', () => am.musicVolume, (v) => am.setMusicVolume(v));
+    mkVol(207, 'fx', () => am.sfxVolume, (v) => am.setSfxVolume(v));
 
     this.input.keyboard!.on('keydown-ESC', () => this.resume());
   }
 
   private audioLabel(): string {
     return AudioManager.instance.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
-  }
-
-  private volLabel(): string {
-    return `volume ${Math.round(AudioManager.instance.volume * 10)}`;
   }
 
   private toggleControls(): void {
@@ -107,8 +109,9 @@ export class PauseScene extends Phaser.Scene {
         GAME_HEIGHT / 2,
         [
           'WASD move (steers at wheel)   mouse aim',
-          'E wheel/trade/eat   LMB use/chop   B build',
-          'Q/Tab oar   1-0 slots   RMB drop (shift: stack)',
+          'E wheel/trade   F eat   SPACE fire deck guns',
+          '1 oar  2 weapon (again: cycle)  3 food',
+          'LMB use/chop   B build   RMB drop (shift: stack)',
           'Esc pause   M mute   F2 debug'
         ].join('\n'),
         {

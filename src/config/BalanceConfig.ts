@@ -173,9 +173,12 @@ export const BossConfig = {
   /** Telegraph before a bite lands. */
   biteTelegraph: 0.6,
   retreatSeconds: 2.0,
-  /** Seconds between dives (it surfaces somewhere else). */
-  diveIntervalRange: [10, 16] as [number, number],
-  diveSeconds: 3.5,
+  /** Seconds between dives (it surfaces somewhere else). Restless. */
+  diveIntervalRange: [6, 10] as [number, number],
+  diveSeconds: 3,
+  /** After each pass it circles the ship warily before the next charge. */
+  circleSeconds: 3,
+  circleRadius: 95,
   /** Piranha escorts join the fight periodically. */
   addsInterval: 20,
   addsCount: 2,
@@ -206,35 +209,47 @@ export const BountyConfig = {
   tierBonus: 1
 };
 
-/** Chance-based item drops from slain hostiles (on top of coin bounties). */
+/**
+ * Chance-based item drops from slain hostiles (on top of coin bounties).
+ * Generous — the fight IS the harvest; the river itself gives little away.
+ */
 export const DropConfig: Record<string, { chance: number; table: Array<{ itemId: string; qty: number; weight: number }> }> = {
   piranha: {
-    chance: 0.3,
+    chance: 0.65,
     table: [
-      { itemId: 'food', qty: 1, weight: 0.7 },
-      { itemId: 'arrow', qty: 2, weight: 0.3 }
+      { itemId: 'food', qty: 1, weight: 0.6 },
+      { itemId: 'arrow', qty: 3, weight: 0.3 },
+      { itemId: 'cloth', qty: 1, weight: 0.1 }
     ]
   },
   mosquito: {
-    chance: 0.2,
+    chance: 0.5,
     table: [
       { itemId: 'cloth', qty: 1, weight: 0.6 },
-      { itemId: 'arrow', qty: 1, weight: 0.4 }
+      { itemId: 'arrow', qty: 2, weight: 0.4 }
     ]
   },
   crocodile: {
-    chance: 0.9,
+    chance: 1,
     table: [
-      { itemId: 'food', qty: 2, weight: 0.4 },
-      { itemId: 'cloth', qty: 2, weight: 0.3 },
-      { itemId: 'wood', qty: 2, weight: 0.3 }
+      { itemId: 'food', qty: 3, weight: 0.35 },
+      { itemId: 'cloth', qty: 2, weight: 0.25 },
+      { itemId: 'wood', qty: 3, weight: 0.25 },
+      { itemId: 'cannonball', qty: 3, weight: 0.15 }
     ]
   },
   snake: {
-    chance: 0.35,
+    chance: 0.6,
     table: [
       { itemId: 'food', qty: 1, weight: 0.5 },
       { itemId: 'cloth', qty: 1, weight: 0.5 }
+    ]
+  },
+  boar: {
+    chance: 0.5,
+    table: [
+      { itemId: 'cloth', qty: 2, weight: 0.6 },
+      { itemId: 'wood', qty: 2, weight: 0.4 }
     ]
   }
 };
@@ -247,11 +262,31 @@ export interface DifficultyMults {
   playerDamage: number;
   /** Multiplier on damage raft tiles take (enemies and rocks). */
   tileDamage: number;
+  /** Landed hits before a hatchet breaks. */
+  hatchetDurability: number;
+  /** Peak rock suction toward the stone (px/s^2). */
+  rockSuction: number;
+  /** Average free pickups per daytime chunk — hard mode makes you hunt and chop. */
+  pickupsPerChunk: number;
 }
 
 export const DifficultyConfig: Record<'easy' | 'hard', DifficultyMults> = {
-  easy: { enemyCount: 0.5, playerDamage: 0.5, tileDamage: 0.5 },
-  hard: { enemyCount: 1, playerDamage: 1, tileDamage: 1 }
+  easy: {
+    enemyCount: 0.5,
+    playerDamage: 0.5,
+    tileDamage: 0.5,
+    hatchetDurability: 50,
+    rockSuction: 14,
+    pickupsPerChunk: 2.0
+  },
+  hard: {
+    enemyCount: 1,
+    playerDamage: 1,
+    tileDamage: 1,
+    hatchetDurability: 30,
+    rockSuction: 30,
+    pickupsPerChunk: 0.8
+  }
 };
 
 /** Deck guns defend the boat, not the county: short reach, water targets only. */
@@ -487,9 +522,14 @@ export const WorldGenConfig = {
   ]
 };
 
-export const HatchetConfig = {
-  /** Landed hits before the hatchet breaks. */
-  durability: 50
+export const DynamiteConfig = {
+  /** Fuse before the blast (seconds). */
+  fuseSeconds: 1.4,
+  /** Blast radius (px) and damage to water hostiles. */
+  radius: 44,
+  damage: 8,
+  /** How far from the player it can be lobbed (px). */
+  throwRange: 70
 };
 
 /**

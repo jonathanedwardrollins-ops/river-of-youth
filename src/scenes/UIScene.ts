@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
-import { ArmorConfig, MAX_SLOTS, RaftConfig } from '../config/BalanceConfig';
+import { ArmorConfig, RaftConfig } from '../config/BalanceConfig';
 import { BOAT_STOCK } from '../systems/TradeLogic';
 import { eventBus, GameEvent } from '../core/EventBus';
 import { ItemRegistry } from '../items/ItemRegistry';
@@ -32,7 +32,7 @@ export class UIScene extends Phaser.Scene {
     qty: Phaser.GameObjects.Text;
     key: Phaser.GameObjects.Text;
   }> = [];
-  private oarSlot!: { bg: Phaser.GameObjects.Rectangle; icon: Phaser.GameObjects.Image };
+  private cargoStrip: Phaser.GameObjects.GameObject[] = [];
   private toastY = 60;
   private shopPanel?: Phaser.GameObjects.Container;
   /** Which page of the shop is showing. */
@@ -41,7 +41,10 @@ export class UIScene extends Phaser.Scene {
   private boatSel: { kind: 'plank' | 'structure'; gx: number; gy: number } | null = null;
   /** Shipyard pending purchase awaiting a target plank. */
   private boatBuying: { defId: string; label: string; price: number } | null = null;
+  /** Shipyard click tool: lay/move pieces, or patch/reinforce planks. */
+  private boatTool: 'move' | 'repair' | 'reinforce' = 'move';
   private devPanel?: Phaser.GameObjects.Container;
+  private tutBanner?: Phaser.GameObjects.Container;
   private warnGfx!: Phaser.GameObjects.Graphics;
   private bossBar?: { bg: Phaser.GameObjects.Rectangle; fill: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
 
@@ -53,9 +56,11 @@ export class UIScene extends Phaser.Scene {
     // Scenes are reused across restarts — clear stale references.
     this.hearts = [];
     this.hotbar = [];
+    this.cargoStrip = [];
     this.shopPanel = undefined;
     this.devPanel = undefined;
     this.bossBar = undefined;
+    this.tutBanner = undefined;
 
     this.game_ = this.scene.get('Game') as GameScene;
 
@@ -124,6 +129,7 @@ export class UIScene extends Phaser.Scene {
     on<{ on: boolean }>(GameEvent.BuildModeChanged, ({ on: enabled }) => this.buildText.setVisible(enabled));
     on<{ name: string }>(GameEvent.TraderOpen, ({ name }) => this.openShop(name));
     on<void>(GameEvent.TraderClose, () => this.closeShop());
+    on<{ text: string }>(GameEvent.TutorialHint, ({ text }) => this.showTutorialHint(text));
     this.events.once('shutdown', () => {
       for (const [event, fn] of listeners) eventBus.off(event, fn);
     });
@@ -133,7 +139,7 @@ export class UIScene extends Phaser.Scene {
     this.refreshHearts(this.game_.player.health, this.game_.player.maxHealth);
     this.raftText.setText(`Raft: ${this.game_.raft.grid.count} / ${this.game_.raft.maxTilesEver} tiles`);
     this.coinText.setText(`⛁ ${this.game_.coins} coins`);
-    this.refreshHotbar({ ...this.game_.inventory.snapshot(), oarSelected: this.game_.combat.oarSelected });
+    this.refreshHotbar();
   }
 
   update(): void {
@@ -201,63 +207,91 @@ export class UIScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ hotbar
 
+  /**
+   * The loadout bar: three big action slots (1 oar / 2 weapon / 3 food)
+   * with a cargo strip beside them (materials collect on the boat; right-
+   * click a cargo icon to drop one, shift+right-click the whole stack).
+   */
   private createHotbar(): void {
-    const slotW = 22;
-    const total = (MAX_SLOTS + 1) * slotW;
-    const x0 = (GAME_WIDTH - total) / 2;
     const y = GAME_HEIGHT - 16;
-
-    // Oar slot (its own icon — never a placeholder)
-    const obg = this.add
-      .rectangle(x0, y, 20, 20, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
-      .setOrigin(0, 0.5)
-      .setStrokeStyle(1, 0xe8bf5e)
-      .setInteractive();
-    const oicon = this.add.image(x0 + 10, y, 'item-oar');
-    this.add.text(x0 + 2, y - 10, 'Q', { ...FONT, fontSize: '7px', color: PAPER }).setDepth(1);
-    obg.on('pointerdown', () => eventBus.emit(GameEvent.HotbarSelected, { slot: -1 }));
-    this.oarSlot = { bg: obg, icon: oicon };
-
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      const x = x0 + (i + 1) * slotW;
+    const x0 = 14;
+    const labels = ['1', '2', '3'];
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + i * 26;
       const bg = this.add
-        .rectangle(x, y, 20, 20, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
+        .rectangle(x, y, 24, 24, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.92)
         .setOrigin(0, 0.5)
         .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.outline).color)
         .setInteractive();
-      const icon = this.add.image(x + 10, y, 'item-wood').setVisible(false);
+      const icon = this.add.image(x + 12, y, 'item-oar');
       const qty = this.add
-        .text(x + 18, y + 2, '', { ...FONT, fontSize: '7px', color: PAPER, stroke: INK, strokeThickness: 2 })
+        .text(x + 22, y + 4, '', { ...FONT, fontSize: '7px', color: PAPER, stroke: INK, strokeThickness: 2 })
         .setOrigin(1, 0);
-      const key = this.add.text(x + 2, y - 10, `${(i + 1) % 10}`, { ...FONT, fontSize: '7px', color: '#b3a686' });
-      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        if (pointer.rightButtonDown()) {
-          eventBus.emit(GameEvent.DropRequested, { slot: i, all: pointer.event.shiftKey });
-        } else {
-          eventBus.emit(GameEvent.HotbarSelected, { slot: i });
-        }
-      });
+      const key = this.add.text(x + 2, y - 12, labels[i], { ...FONT, fontSize: '7px', color: '#b3a686' });
+      bg.on('pointerdown', () => eventBus.emit(GameEvent.HotbarSelected, { slot: i }));
       this.hotbar.push({ bg, icon, qty, key });
     }
     this.input.mouse?.disableContextMenu();
   }
 
-  private refreshHotbar(snap: InventorySnapshot & { oarSelected: boolean }): void {
-    this.oarSlot.bg.setStrokeStyle(2, snap.oarSelected ? 0xe8bf5e : Phaser.Display.Color.HexStringToColor(C.outline).color);
+  /** Rebuilds the action slots + cargo strip from the game's state. */
+  private refreshHotbar(_snap?: InventorySnapshot): void {
+    const gs = this.game_;
+    if (!gs.inventory) return;
+    const outline = Phaser.Display.Color.HexStringToColor(C.outline).color;
+    const weaponId = gs.currentWeaponId();
+    const foodCount = gs.inventory.countOf('food') + gs.inventory.countOf('coconut');
+    const slotViews: Array<{ icon: string | null; qty: string }> = [
+      { icon: 'item-oar', qty: '' },
+      { icon: weaponId ? ItemRegistry.get(weaponId).icon : null, qty: this.weaponQty(weaponId) },
+      { icon: foodCount > 0 ? 'item-food' : null, qty: foodCount > 0 ? `${foodCount}` : '' }
+    ];
     this.hotbar.forEach((slot, i) => {
-      const locked = i >= snap.capacity;
-      slot.bg.setAlpha(locked ? 0.35 : 1);
-      slot.key.setAlpha(locked ? 0.35 : 1);
-      const stack = snap.slots[i];
-      if (stack) {
-        slot.icon.setTexture(ItemRegistry.get(stack.itemId).icon).setVisible(true).setAlpha(locked ? 0.4 : 1);
-        slot.qty.setText(stack.qty > 1 ? `${stack.qty}` : '');
-      } else {
-        slot.icon.setVisible(false);
-        slot.qty.setText('');
-      }
-      const selected = !snap.oarSelected && snap.selected === i && !locked;
-      slot.bg.setStrokeStyle(selected ? 2 : 1, selected ? 0xe8bf5e : Phaser.Display.Color.HexStringToColor(C.outline).color);
+      const view = slotViews[i];
+      if (view.icon) slot.icon.setTexture(view.icon).setVisible(true);
+      else slot.icon.setVisible(false);
+      slot.qty.setText(view.qty);
+      const selected = gs.actionSlot === i;
+      slot.bg.setStrokeStyle(selected ? 2 : 1, selected ? 0xe8bf5e : outline);
+    });
+    this.refreshCargoStrip();
+  }
+
+  private weaponQty(weaponId: string | null): string {
+    if (!weaponId) return '';
+    const gs = this.game_;
+    if (weaponId === 'bow' || weaponId === 'crossbow') return `${gs.inventory.countOf('arrow')}`;
+    if (weaponId === 'dynamite') return `${gs.inventory.countOf('dynamite')}`;
+    if (weaponId === 'hatchet') return `${gs.inventory.countOf('hatchet')}`;
+    return '';
+  }
+
+  /** Cargo: everything else aboard, as small icons with counts. */
+  private refreshCargoStrip(): void {
+    for (const o of this.cargoStrip) o.destroy();
+    this.cargoStrip = [];
+    const gs = this.game_;
+    const y = GAME_HEIGHT - 16;
+    let x = 14 + 3 * 26 + 12;
+    gs.inventory.slots.forEach((stack, slotIdx) => {
+      if (!stack) return;
+      const def = ItemRegistry.get(stack.itemId);
+      const bg = this.add
+        .rectangle(x, y, 18, 18, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.6)
+        .setOrigin(0, 0.5)
+        .setStrokeStyle(1, Phaser.Display.Color.HexStringToColor(C.uiPaperDark).color, 0.4)
+        .setInteractive();
+      const icon = this.add.image(x + 9, y, def.icon).setScale(0.85);
+      const qty = this.add
+        .text(x + 17, y + 2, `${stack.qty}`, { ...FONT, fontSize: '6px', color: PAPER, stroke: INK, strokeThickness: 2 })
+        .setOrigin(1, 0);
+      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (pointer.rightButtonDown()) {
+          eventBus.emit(GameEvent.DropRequested, { slot: slotIdx, all: pointer.event.shiftKey });
+        }
+      });
+      this.cargoStrip.push(bg, icon, qty);
+      x += 21;
     });
   }
 
@@ -284,6 +318,38 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
+  /** Tutorial banner: one lesson at a time, parked under the HUD until read. */
+  private showTutorialHint(text: string): void {
+    this.tutBanner?.destroy();
+    const c = this.add.container(GAME_WIDTH / 2, 56).setDepth(24);
+    const t = this.add
+      .text(0, 0, text, {
+        ...FONT,
+        fontSize: '8px',
+        color: '#ffe9a8',
+        align: 'center',
+        wordWrap: { width: 280 }
+      })
+      .setOrigin(0.5);
+    const bg = this.add
+      .rectangle(0, 0, t.width + 22, t.height + 10, Phaser.Display.Color.HexStringToColor(INK).color, 0.92)
+      .setStrokeStyle(1, 0xe8bf5e, 0.8);
+    c.add([bg, t, this.add.text(-bg.width / 2 + 4, -bg.height / 2 - 3, ' TIP ', {
+      ...FONT,
+      fontSize: '7px',
+      color: '#241c12',
+      backgroundColor: '#e8bf5e'
+    })]);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 300 });
+    this.tutBanner = c;
+    this.time.delayedCall(9000, () => {
+      if (this.tutBanner !== c) return;
+      this.tweens.add({ targets: c, alpha: 0, duration: 500, onComplete: () => c.destroy() });
+      this.tutBanner = undefined;
+    });
+  }
+
   // ------------------------------------------------------------ enemy warnings
 
   private drawEnemyWarnings(): void {
@@ -304,11 +370,17 @@ export class UIScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ trader shop
 
+  /** True while a shipyard purchase is waiting to be placed — the shop must not close. */
+  get shipyardLocked(): boolean {
+    return !!this.boatBuying;
+  }
+
   private openShop(name: string): void {
     this.closeShop();
     this.shopView = 'main';
     this.boatSel = null;
     this.boatBuying = null;
+    this.boatTool = 'move';
     const panel = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2).setDepth(30);
     this.shopPanel = panel;
     this.buildShopContents(panel, name);
@@ -325,6 +397,7 @@ export class UIScene extends Phaser.Scene {
     this.shopView = view;
     this.boatSel = null;
     this.boatBuying = null;
+    this.boatTool = 'move';
     this.game_.sfx('click');
     this.refreshShop();
   }
@@ -348,7 +421,7 @@ export class UIScene extends Phaser.Scene {
         .text(0, -H / 2 + 22, this.game_.trader.greeting(), { ...FONT, fontSize: '7px', color: '#b3a686' })
         .setOrigin(0.5)
     );
-    if (this.shopView !== 'main') {
+    if (this.shopView !== 'main' && !this.boatBuying) {
       const back = this.add
         .text(-W / 2 + 12, -H / 2 + 9, '< BACK', {
           ...FONT,
@@ -370,17 +443,25 @@ export class UIScene extends Phaser.Scene {
         .text(0, H / 2 - 12, `coins: ${this.game_.coins}`, { ...FONT, fontSize: '8px', color: '#e8bf5e' })
         .setOrigin(0.5)
     );
+    const locked = !!this.boatBuying;
     const close = this.add
       .text(W / 2 - 12, -H / 2 + 10, 'X', {
         ...FONT,
         fontSize: '10px',
-        color: PAPER,
-        backgroundColor: '#a83a2e',
+        color: locked ? '#777' : PAPER,
+        backgroundColor: locked ? '#4a3a2a' : '#a83a2e',
         padding: { x: 3, y: 1 }
       })
       .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    close.on('pointerdown', () => this.game_.closeTrader());
+      .setInteractive({ useHandCursor: !locked });
+    close.on('pointerdown', () => {
+      if (this.boatBuying) {
+        this.game_.sfx('invalid');
+        eventBus.emit(GameEvent.Toast, { text: `Choose a green plank for the ${this.boatBuying.label} first` });
+        return;
+      }
+      this.game_.closeTrader();
+    });
     panel.add(close);
   }
 
@@ -477,7 +558,7 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
-  /** Upgrade Boat: a live shipyard grid — place, move, and buy fittings. */
+  /** Upgrade Boat: a live shipyard grid — place, move, patch, and buy fittings. */
   private buildBoatView(panel: Phaser.GameObjects.Container, W: number, H: number): void {
     const gs = this.game_;
     const grid = gs.raft.grid;
@@ -490,6 +571,26 @@ export class UIScene extends Phaser.Scene {
     const ox = -W / 2 + 24 + Math.max(0, (300 - gridW) / 2);
     const oy = -H / 2 + 44 + Math.max(0, (156 - gridH) / 2);
 
+    // Every cell a click would succeed on right now glows green.
+    const wood = gs.inventory.countOf('wood');
+    const selInst =
+      this.boatSel?.kind === 'structure' ? gs.raft.structures.at(`${this.boatSel.gx},${this.boatSel.gy}`) : null;
+    const isTarget = (gx: number, gy: number): boolean => {
+      const tile = grid.get(gx, gy);
+      const inst = gs.raft.structures.at(`${gx},${gy}`);
+      if (this.boatBuying) return !!tile && !inst && gs.raft.canPlaceStructureAt(this.boatBuying.defId, gx, gy);
+      if (this.boatSel) {
+        if (this.boatSel.gx === gx && this.boatSel.gy === gy) return false;
+        if (this.boatSel.kind === 'structure')
+          return !!selInst && gs.raft.canPlaceStructureAt(selInst.def.id, gx, gy);
+        return !tile && gs.editorCanMovePlankTo(this.boatSel.gx, this.boatSel.gy, gx, gy);
+      }
+      if (this.boatTool === 'repair')
+        return !!tile && tile.health < tile.maxHealth && wood >= RaftConfig.repairWoodCost;
+      if (this.boatTool === 'reinforce') return !!tile && tile.level < 1 && wood >= RaftConfig.upgradeWoodCost;
+      return !tile && gs.raft.canPlaceAt(gx, gy, wood >= RaftConfig.woodPerTile);
+    };
+
     for (let gx = b.minX - 1; gx <= b.maxX + 1; gx++) {
       for (let gy = b.minY - 1; gy <= b.maxY + 1; gy++) {
         const px = ox + (gx - b.minX + 1) * cell + cell / 2;
@@ -498,6 +599,7 @@ export class UIScene extends Phaser.Scene {
         const key = `${gx},${gy}`;
         const inst = gs.raft.structures.at(key);
         const selected = this.boatSel && this.boatSel.gx === gx && this.boatSel.gy === gy;
+        const target = isTarget(gx, gy);
         // Cell backing (water or plank)
         const backing = this.add
           .rectangle(px, py, cell - 1, cell - 1, tile ? 0x000000 : 0x1b3a50, tile ? 0 : 0.55)
@@ -525,7 +627,41 @@ export class UIScene extends Phaser.Scene {
           hit.on('pointerdown', () => this.onBoatCellClick(gx, gy));
           panel.add(hit);
         }
+        if (target) {
+          panel.add(
+            this.add
+              .rectangle(px, py, cell - 1, cell - 1, 0x50c040, tile ? 0.22 : 0.3)
+              .setStrokeStyle(1, 0x90ff70, 0.95)
+          );
+        }
       }
+    }
+
+    // Tools: what a plank click does (only when nothing is picked up/pending).
+    if (!this.boatBuying && !this.boatSel) {
+      const tools: Array<{ label: string; tool: 'move' | 'repair' | 'reinforce' }> = [
+        { label: 'BUILD/MOVE', tool: 'move' },
+        { label: `REPAIR ${RaftConfig.repairWoodCost}w`, tool: 'repair' },
+        { label: `REINFORCE ${RaftConfig.upgradeWoodCost}w`, tool: 'reinforce' }
+      ];
+      tools.forEach((t, i) => {
+        const on = this.boatTool === t.tool;
+        const btn = this.add
+          .text(-W / 2 + 24 + i * 92, H / 2 - 40, t.label, {
+            ...FONT,
+            fontSize: '7px',
+            color: on ? '#241c12' : PAPER,
+            backgroundColor: on ? '#90ff70' : '#4a3a2a',
+            padding: { x: 4, y: 2 }
+          })
+          .setInteractive({ useHandCursor: true });
+        btn.on('pointerdown', () => {
+          this.boatTool = t.tool;
+          gs.sfx('click');
+          this.refreshShop();
+        });
+        panel.add(btn);
+      });
     }
 
     // Fittings for sale, right column.
@@ -542,22 +678,28 @@ export class UIScene extends Phaser.Scene {
           color: pending ? '#e8bf5e' : PAPER
         })
       );
-      const canBuy = gs.coins >= s.price;
+      const canBuy = gs.coins >= s.price && !this.boatBuying;
       const btn = this.add
-        .text(SHOP_X + 104, y - 5, pending ? '[cancel]' : '[buy]', {
+        .text(SHOP_X + 104, y - 5, pending ? '[place it!]' : '[buy]', {
           ...FONT,
           fontSize: '8px',
           color: pending ? '#e8bf5e' : canBuy ? '#90ff70' : '#666'
         })
-        .setInteractive({ useHandCursor: canBuy || pending });
+        .setInteractive({ useHandCursor: canBuy });
       btn.on('pointerdown', () => {
+        if (this.boatBuying) return; // finish placing first
         if (s.special === 'hull-plating') {
           gs.buyHullPlating(s.price);
-        } else if (pending) {
-          this.boatBuying = null;
-          this.refreshShop();
         } else if (canBuy && s.structureId) {
+          if (!gs.raft.grid.all().some((t) => gs.raft.canPlaceStructureAt(s.structureId!, t.x, t.y))) {
+            gs.sfx('invalid');
+            eventBus.emit(GameEvent.Toast, {
+              text: s.structureId === 'sailRig' ? 'You need a mast first' : 'No open plank for it — lay one first'
+            });
+            return;
+          }
           this.boatSel = null;
+          this.boatTool = 'move';
           this.boatBuying = { defId: s.structureId, label: s.label, price: s.price };
           this.refreshShop();
         }
@@ -566,14 +708,17 @@ export class UIScene extends Phaser.Scene {
     });
 
     // Status line: what a click will do right now.
-    const wood = gs.inventory.countOf('wood');
     const hint = this.boatBuying
-      ? `Click a plank to fit the ${this.boatBuying.label}`
+      ? `Click a green plank to fit the ${this.boatBuying.label}`
       : this.boatSel
         ? this.boatSel.kind === 'structure'
-          ? 'Click a plank to move it there (click again to put down)'
-          : 'Click open water beside the ship to re-lay the plank'
-        : `Click water to lay a plank (${RaftConfig.woodPerTile} wood, have ${wood}) · click a fitting or plank to pick it up`;
+          ? 'Click a green plank to move it there (click again to put down)'
+          : 'Click green water beside the ship to re-lay the plank'
+        : this.boatTool === 'repair'
+          ? `Click a damaged plank to patch it (${RaftConfig.repairWoodCost} wood, have ${wood})`
+          : this.boatTool === 'reinforce'
+            ? `Click a plain plank to reinforce it (${RaftConfig.upgradeWoodCost} wood, have ${wood})`
+            : `Click green water to lay a plank (${RaftConfig.woodPerTile} wood, have ${wood}) · click a fitting or plank to pick it up`;
     panel.add(
       this.add.text(0, H / 2 - 26, hint, { ...FONT, fontSize: '7px', color: '#e8bf5e' }).setOrigin(0.5)
     );
@@ -598,6 +743,16 @@ export class UIScene extends Phaser.Scene {
       } else {
         if (gs.editorMovePlank(sel.gx, sel.gy, gx, gy)) this.boatSel = null;
       }
+      this.refreshShop();
+      return;
+    }
+    if (this.boatTool === 'repair') {
+      gs.editorRepairPlank(gx, gy);
+      this.refreshShop();
+      return;
+    }
+    if (this.boatTool === 'reinforce') {
+      gs.editorReinforcePlank(gx, gy);
       this.refreshShop();
       return;
     }

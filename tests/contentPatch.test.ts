@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CurrentConfig,
+  DifficultyConfig,
   EnemyConfig,
-  HatchetConfig,
   RaftConfig,
   StartingLoadout,
   TierConfig,
@@ -165,11 +165,31 @@ describe('gator bites and reinforced planks', () => {
 });
 
 describe('gear wear', () => {
-  it('hatchets last 50 hits and cost 5 coins', () => {
-    expect(HatchetConfig.durability).toBe(50);
+  it('hatchets last 50 hits on easy, 30 on hard; cost 5 coins', () => {
+    expect(DifficultyConfig.easy.hatchetDurability).toBe(50);
+    expect(DifficultyConfig.hard.hatchetDurability).toBe(30);
     expect(ItemRegistry.get('hatchet').buyValue).toBe(5);
     // Selling must not print money against the 5c buy price.
     expect(ItemRegistry.get('hatchet').sellValue).toBeLessThan(5);
+  });
+
+  it('hard mode: hungrier rocks, barer river', () => {
+    expect(DifficultyConfig.hard.rockSuction).toBeGreaterThan(DifficultyConfig.easy.rockSuction);
+    expect(DifficultyConfig.hard.pickupsPerChunk).toBeLessThan(DifficultyConfig.easy.pickupsPerChunk);
+  });
+
+  it('generous drops: every hostile has a table, crocs always pay out', async () => {
+    const { DropConfig } = await import('../src/config/BalanceConfig');
+    expect(DropConfig.crocodile.chance).toBe(1);
+    for (const kind of ['piranha', 'mosquito', 'snake', 'boar']) {
+      expect(DropConfig[kind].chance).toBeGreaterThanOrEqual(0.5);
+    }
+  });
+
+  it('nothing is throwable any more; dynamite exists as a deployable', () => {
+    expect(ItemRegistry.get('food').weapon).toBeUndefined();
+    expect(ItemRegistry.get('coconut').weapon).toBeUndefined();
+    expect(ItemRegistry.has('dynamite')).toBe(true);
   });
 
   it('hatchets stack to 5 in one slot', () => {
@@ -201,11 +221,11 @@ describe('ore, armor and rock hazards', () => {
     expect(armorUpgradePrice(2)).toBe(20);
   });
 
-  it('rocks grind but never one-shot; the suction is gentle', async () => {
+  it('rocks grind but never one-shot; suction is gentle on easy, hungry on hard', async () => {
     const { RockConfig } = await import('../src/config/BalanceConfig');
     expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.tileMaxHealth);
-    expect(RockConfig.suctionStrength).toBeGreaterThan(0);
-    expect(RockConfig.suctionStrength).toBeLessThanOrEqual(20);
+    expect(DifficultyConfig.easy.rockSuction).toBeLessThanOrEqual(20);
+    expect(DifficultyConfig.hard.rockSuction).toBeGreaterThanOrEqual(25);
   });
 
   it('arrows pierce; food does not', () => {

@@ -32,13 +32,16 @@ it left off when you're done).
 | Input | Action |
 | --- | --- |
 | **WASD** | Move on foot / steer while at the wheel |
-| **E** | Take or release the wheel · trade · eat selected food |
+| **E** | Take or release the wheel · trade |
+| **F** | Eat food |
+| **Space** | Fire every ready deck cannon and crossbow |
 | **Mouse** | Aim |
 | **Left click** | Use weapon / chop trees / place in build mode |
 | **B** | Toggle build mode (raft tiles and deck structures) |
-| **Q / Tab** | Ready the permanent oar (a weapon — it does not steer) |
-| **1–0** | Select inventory slot |
-| **Right-click a hotbar slot** | Drop one unit (**Shift**: whole stack) |
+| **1** | Ready the permanent oar (**Q**/**Tab** also work) |
+| **2** | Ready your carried weapon — press **2** again to cycle (sword → bow → crossbow → hatchet → dynamite) |
+| **3** | Ready food |
+| **Right-click a cargo icon** | Drop one unit (**Shift**: whole stack) |
 | **Esc** | Pause / close menus |
 | **M** | Mute |
 | **R** | Restart from the game-over screen |
@@ -49,8 +52,9 @@ it left off when you're done).
 - Every ship starts with a **steering wheel**. Walk up to it and press
   **E** to take the helm: W/S steer the ship toward either bank. Step away
   (E again) to walk the deck, swim, or go ashore — the ship sails on
-  without you. Getting hit knocks you off the wheel. Deck guns need no
-  gunner — cannons and crossbows **fire on their own** at night threats.
+  without you. Getting hit knocks you off the wheel. Deck guns wait for
+  your order — **Space** fires every ready cannon and crossbow at the
+  nearest threat in the water (never at the shore).
 - The hull is **locked to the current's pace** — it cannot speed up or
   slow down until you build a **mast** (crafted from 5 wood at a trader)
   and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
@@ -58,10 +62,29 @@ it left off when you're done).
 - **Pick your voyage at the menu**: **Easy** and **Hard** adventures end
   at the Fountain of Youth (mile 100 — about 20 minutes of drifting, or
   ~10 under full sail); **Endless** never ends and the nights never stop
-  climbing. SETTINGS holds the audio toggle and **Developer Mode** —
-  with it on, F3 opens a dev panel in-game (item spawner, day/night
-  skip, weather toggle, enemy waves, water-walking, +10 miles, sail
-  straight to the boss).
+  climbing. SETTINGS holds separate **Music and FX volume** controls,
+  the **tutorial tips** toggle (on by default — contextual one-shot tips
+  for steering, chopping, trading, the loadout, drops, and the lose
+  conditions), and **Developer Mode** — with it on, F3 opens a dev panel
+  in-game (item spawner, day/night skip, weather toggle, enemy waves,
+  water-walking, +10 miles, sail straight to the boss).
+- **The voyage autosaves at every dawn.** A **CONTINUE** button appears
+  on the menu whenever a save exists and resumes that dawn exactly —
+  hull layout, fittings, cargo, coins, armor, and mile. Losing the run
+  (or winning it) clears the save.
+- **The 3-slot loadout**: slot 1 is your permanent oar, slot 2 your
+  carried weapon (press 2 again to cycle what you own), slot 3 food (F
+  eats). Everything else you pick up — wood, cloth, ammo, ore — stacks
+  as **cargo** along the bottom of the screen; right-click a stack to
+  drop it. Nothing is thrown anymore except **dynamite**, which must be
+  lobbed into water, fizzes for a moment, and shreds everything swimming
+  nearby.
+- **The shipyard** (UPGRADE BOAT at any trader) highlights **every legal
+  target in green** — open water for new planks, planks for a fitting
+  you just bought, landing spots for a piece you picked up — and its
+  REPAIR (1 wood) and REINFORCE (2 wood) tools patch or iron-strap
+  individual planks. Once you buy a fitting **you must place it** before
+  the shipyard lets you leave.
 - **At mile 100 the river opens into a wide, dark lake** and the
   **Guardian of the Fountain** rises — a loch monster with a mountain of
   health. The current dies in the lake: the wheel steers the ship freely
@@ -129,18 +152,19 @@ src/
   config/        GameConfig (title/resolution), BalanceConfig (all tunables), 
   core/          EventBus (typed cross-scene events), Rng (seeded mulberry32)
   gfx/           Palette, PixelArt helpers, TextureFactory (all art, generated at boot)
-  audio/         AudioManager (WebAudio-synthesized SFX, volume/mute)
+  audio/         AudioManager (WebAudio SFX + rain, split music/FX volume),
+                 MusicManager (day/night/shop beds with manual crossfades)
   items/         ItemRegistry, RecipeRegistry (data-driven items/recipes)
   raft/          RaftGrid (pure logic: adjacency/connectivity/detachment),
                  RaftManager (sprites, physics, damage), StructureManager
   world/         RiverChunkManager (streamed procedural chunks, analytic banks),
                  DayNightSystem (pure state machine)
   systems/       InventoryManager (pure), InventoryPiles (cargo on deck),
-                 CombatSystem, TraderSystem, TradeLogic (pure)
+                 CombatSystem, TraderSystem, TradeLogic (pure),
+                 SaveManager (dawn autosave, pure), TutorialSystem (tips)
   entities/      Player, ProjectileManager, PickupManager,
                  enemies/ (EnemyBase FSM, Piranha, Mosquito, Crocodile, EnemyDirector)
   scenes/        Boot → Preload → Menu → Game + UI (overlay) / Pause / GameOver
-  types/         SaveDataTypes (reserved for a future save system)
 tests/           vitest unit tests for the pure-logic modules
 ```
 
@@ -182,9 +206,13 @@ works from any subdirectory:
 - Enemies use straightforward FSMs; pathing is direct (no avoidance).
 - The sail is craftable but decorative — structures beyond the storage crate
   are data definitions only.
-- Difficulty scales only lightly per night; no biomes or milestones yet.
-- Audio is minimal synthesized SFX; no music.
-- No save system (types are reserved in `SaveDataTypes.ts`).
+- Difficulty scales per night and per mode (hard mode: 30-hit hatchets,
+  strong rock suction, few river freebies); no biomes yet.
+- Audio: three looping music beds (day/night/shop, with ~1s crossfades),
+  synthesized SFX, and rain hiss while it rains. Music and FX volumes are
+  set independently in the menu and pause settings.
+- Saving is a single dawn-autosave slot in `localStorage` (menu CONTINUE);
+  there is no manual save or multiple slots.
 
 ## Roadmap (prioritized)
 
@@ -206,13 +234,15 @@ choppable trees + hatchet, progressive night difficulty.
 9. **Objectives and expedition milestones** — distance markers, landmarks.
 10. **Fountain of Youth campaign progression** — final destination, win state.
 11. **Mobile controls** — virtual stick + buttons (input already centralized).
-12. **Save files** — serialize via `SaveDataTypes`.
+12. **Multiple save slots** — the dawn-autosave (`SaveManager`) covers one
+    voyage; named slots and mid-day saves are the next step.
 
 ## Testing
 
 `npm test` covers the pure logic: raft adjacency/connectivity/detachment,
 inventory stacking and capacity progression, day/night state machine,
-buy/sell transactions, recipe validation, and damage-math sanity checks.
+buy/sell transactions, recipe validation, damage-math sanity checks, the
+difficulty split, drop tables, and save-state round-tripping.
 Everything Phaser-facing was verified by playing the build in a browser
 (steering, swimming, building, night raids, trading, crafting, death,
 restart, pause, debug overlay).

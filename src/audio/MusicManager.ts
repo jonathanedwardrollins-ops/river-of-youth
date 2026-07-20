@@ -55,7 +55,7 @@ class MusicManagerImpl {
 
   private targetVolume(): number {
     const am = AudioManager.instance;
-    return am.muted ? 0 : am.volume * this.musicVolume;
+    return am.muted ? 0 : am.musicVolume * this.musicVolume;
   }
 
   private setVol(snd: Phaser.Sound.BaseSound, v: number): void {

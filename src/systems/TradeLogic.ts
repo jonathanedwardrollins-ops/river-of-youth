@@ -29,7 +29,8 @@ const ARMS_STOCK: StockEntry[] = [
   { key: 'arrows5', label: 'Arrows ×5', icon: 'item-arrow', price: 3, itemId: 'arrow', qty: 5 },
   { key: 'arrows10', label: 'Arrows ×10', icon: 'item-arrow', price: 5, itemId: 'arrow', qty: 10 },
   { key: 'balls5', label: 'Cannonballs ×5', icon: 'item-cannonball', price: 8, itemId: 'cannonball', qty: 5 },
-  { key: 'balls10', label: 'Cannonballs ×10', icon: 'item-cannonball', price: 14, itemId: 'cannonball', qty: 10 }
+  { key: 'balls10', label: 'Cannonballs ×10', icon: 'item-cannonball', price: 14, itemId: 'cannonball', qty: 10 },
+  { key: 'dynamite3', label: 'Dynamite ×3', icon: 'item-dynamite', price: 9, itemId: 'dynamite', qty: 3 }
 ];
 
 /** Ship parts, bought and fitted inside the Upgrade Boat menu. */

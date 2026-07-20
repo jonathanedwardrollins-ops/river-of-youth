@@ -78,7 +78,32 @@ export class LochNess extends EnemyBase {
         this.sprite.x += Math.cos(this.retreatAngle) * BossConfig.swimSpeed * 1.3 * dt;
         this.sprite.y += Math.sin(this.retreatAngle) * BossConfig.swimSpeed * 1.3 * dt;
         this.sprite.setFlipX(Math.cos(this.retreatAngle) < 0);
-        if (this.stateTime > BossConfig.retreatSeconds) this.setState('approach');
+        if (this.stateTime > BossConfig.retreatSeconds) this.setState('recover'); // circle warily
+        break;
+      }
+      case 'recover': {
+        // Circling: keeps its distance, strafes around the ship, and shies
+        // away from the player's side of the deck before the next charge.
+        const ship = this.shipCenter();
+        const away = Math.atan2(this.y - ship.y, this.x - ship.x);
+        const orbit = away + Math.PI / 2;
+        const d = Phaser.Math.Distance.Between(this.x, this.y, ship.x, ship.y);
+        const radial = d < BossConfig.circleRadius ? 1 : -0.4; // hold the radius
+        this.sprite.x += (Math.cos(away) * radial * 20 + Math.cos(orbit) * BossConfig.swimSpeed) * dt;
+        this.sprite.y += (Math.sin(away) * radial * 20 + Math.sin(orbit) * BossConfig.swimSpeed) * dt;
+        // Avoidance: drift extra distance from the player specifically.
+        const pd = Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y);
+        if (pd < BossConfig.circleRadius * 0.8) {
+          const flee = Math.atan2(this.y - player.y, this.x - player.x);
+          this.sprite.x += Math.cos(flee) * 26 * dt;
+          this.sprite.y += Math.sin(flee) * 26 * dt;
+        }
+        this.sprite.setFlipX(Math.cos(orbit) < 0);
+        if (this.diveTimer <= 0) {
+          this.beginDive();
+        } else if (this.stateTime > BossConfig.circleSeconds) {
+          this.setState('approach');
+        }
         break;
       }
       case 'spawn': {
@@ -94,11 +119,18 @@ export class LochNess extends EnemyBase {
         if (this.stateTime >= BossConfig.diveSeconds) this.surface();
         break;
       }
-      case 'recover':
       case 'dead':
         break;
     }
     if (this.state !== 'spawn') this.clampToWater(16);
+  }
+
+  private shipCenter(): { x: number; y: number } {
+    const b = this.ctx.raft.grid.count > 0 ? this.ctx.raft.grid.bounds() : null;
+    return {
+      x: b ? this.ctx.raft.x + ((b.minX + b.maxX + 1) / 2) * 16 : this.x - 60,
+      y: b ? this.ctx.raft.y + ((b.minY + b.maxY + 1) / 2) * 16 : this.y
+    };
   }
 
   private strikeTile(): void {

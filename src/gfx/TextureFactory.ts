@@ -563,6 +563,18 @@ const ITEM_MAPS: Record<string, string[]> = {
     '.......m..',
     '..........'
   ],
+  'item-dynamite': [
+    '....R.....',
+    '...R......',
+    '..kkk.....',
+    '.krrrk....',
+    '.krrrk....',
+    '.krrrk....',
+    '.krrrk....',
+    '..kkk.....',
+    '..........',
+    '..........'
+  ],
   'item-cannonball': [
     '..........',
     '...kkk....',

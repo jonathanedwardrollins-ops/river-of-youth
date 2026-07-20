@@ -64,6 +64,29 @@ export class RaftManager {
     this.rebuildSprites();
   }
 
+  /** Rebuild the whole ship from a saved layout (save-state restore). */
+  loadLayout(
+    core: { x: number; y: number },
+    tiles: Array<{ x: number; y: number; health: number; maxHealth: number; level: number }>,
+    structures: Array<{ defId: string; cellKey: string; health: number }>
+  ): void {
+    this.grid = new RaftGrid(core.x, core.y, RaftConfig.tileMaxHealth);
+    for (const t of tiles) {
+      const tile = this.grid.has(t.x, t.y) ? this.grid.get(t.x, t.y)! : this.grid.addTile(t.x, t.y, t.maxHealth);
+      tile.health = t.health;
+      tile.maxHealth = t.maxHealth;
+      tile.level = t.level;
+    }
+    this.structures.clear();
+    for (const s of structures) {
+      const inst = this.structures.place(s.defId, s.cellKey);
+      inst.health = s.health;
+    }
+    this.maxTilesEver = Math.max(this.maxTilesEver, this.grid.count);
+    this.rebuildSprites();
+    this.onChanged?.();
+  }
+
   // ------------------------------------------------------------ geometry
 
   cellToWorld(gx: number, gy: number): { x: number; y: number } {

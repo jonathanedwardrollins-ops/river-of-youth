@@ -38,7 +38,9 @@ export enum GameEvent {
   /** { slot: number, all: boolean } request from UI to drop items */
   DropRequested = 'drop-requested',
   /** UI requests: 'buy' | 'sell' | 'craft' with payload */
-  TradeAction = 'trade-action'
+  TradeAction = 'trade-action',
+  /** { text: string } contextual tutorial banner */
+  TutorialHint = 'tutorial-hint'
 }
 
 /**

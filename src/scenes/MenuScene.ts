@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, GAME_TITLE } from '../config/GameConfig';
 import { AudioManager } from '../audio/AudioManager';
+import { SaveManager } from '../systems/SaveManager';
 import { C } from '../gfx/Palette';
 
 /** Main menu: Play / Controls / Audio toggle over an animated river vista. */
@@ -97,6 +98,21 @@ export class MenuScene extends Phaser.Scene {
         .setOrigin(0, 0.5);
       return btn;
     };
+    // A saved voyage waits at its last dawn.
+    const save = SaveManager.load();
+    if (save) {
+      const mode = save.endless ? 'endless' : save.difficulty;
+      mkVoyage(116, 'CONTINUE', `resume your ${mode} voyage\nat dawn of day ${save.day}`, '#8a6d2e', () => {
+        AudioManager.instance.play('click');
+        this.registry.set('seed', save.seed);
+        this.registry.set('difficulty', save.difficulty);
+        this.registry.set('endless', save.endless);
+        this.registry.set('devMode', save.devMode);
+        this.registry.set('loadSave', true);
+        this.scene.start('Game');
+      });
+    }
+
     mkVoyage(140, 'EASY VOYAGE', 'a gentler river · ends at\nthe Fountain, mile 100', '#4d6a2e', () =>
       this.startGame('easy')
     );
@@ -146,15 +162,49 @@ export class MenuScene extends Phaser.Scene {
     }
     this.controlsPanel?.destroy();
     this.controlsPanel = undefined;
-    const panel = this.add.container(GAME_WIDTH / 2, 120).setDepth(10);
+    const panel = this.add.container(GAME_WIDTH / 2, 130).setDepth(10);
     this.settingsPanel = panel;
     const bg = this.add
-      .rectangle(0, 0, 250, 110, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.96)
+      .rectangle(0, 0, 260, 168, Phaser.Display.Color.HexStringToColor(C.uiWood).color, 0.96)
       .setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(C.outline).color);
     panel.add(bg);
     panel.add(
-      this.add.text(0, -42, 'SETTINGS', { fontFamily: 'monospace', fontSize: '11px', color: '#d8cdae' }).setOrigin(0.5)
+      this.add.text(0, -72, 'SETTINGS', { fontFamily: 'monospace', fontSize: '11px', color: '#d8cdae' }).setOrigin(0.5)
     );
+    const am = AudioManager.instance;
+    // Volume rows: label ... - value +
+    const mkVol = (y: number, label: string, get: () => number, set: (v: number) => void) => {
+      panel.add(
+        this.add.text(-110, y, label, { fontFamily: 'monospace', fontSize: '9px', color: '#d8cdae' }).setOrigin(0, 0.5)
+      );
+      const val = this.add
+        .text(60, y, `${Math.round(get() * 10)}`, { fontFamily: 'monospace', fontSize: '9px', color: '#e8bf5e' })
+        .setOrigin(0.5);
+      const mkStep = (x: number, sym: string, d: number) => {
+        const b = this.add
+          .text(x, y, sym, {
+            fontFamily: 'monospace',
+            fontSize: '11px',
+            color: '#d8cdae',
+            backgroundColor: '#6e5636',
+            padding: { x: 4, y: 1 }
+          })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true });
+        b.on('pointerdown', () => {
+          set(Math.max(0, Math.min(1, get() + d)));
+          val.setText(`${Math.round(get() * 10)}`);
+          am.play('click');
+        });
+        panel.add(b);
+      };
+      mkStep(30, '-', -0.1);
+      mkStep(90, '+', 0.1);
+      panel.add(val);
+    };
+    mkVol(-52, 'MUSIC VOLUME', () => am.musicVolume, (v) => am.setMusicVolume(v));
+    mkVol(-32, 'FX VOLUME', () => am.sfxVolume, (v) => am.setSfxVolume(v));
+
     const mkRow = (y: number, label: string, cb: (btn: Phaser.GameObjects.Text) => void) => {
       const t = this.add
         .text(0, y, label, {
@@ -170,19 +220,24 @@ export class MenuScene extends Phaser.Scene {
       panel.add(t);
       return t;
     };
-    mkRow(-16, this.audioLabel(), (btn) => {
+    mkRow(-8, this.audioLabel(), (btn) => {
       AudioManager.instance.toggleMute();
       btn.setText(this.audioLabel());
       if (!AudioManager.instance.muted) AudioManager.instance.play('click');
     });
-    mkRow(8, this.devLabel(), (btn) => {
+    mkRow(16, this.tutorialLabel(), (btn) => {
+      this.registry.set('tutorial', this.registry.get('tutorial') === false);
+      btn.setText(this.tutorialLabel());
+      AudioManager.instance.play('click');
+    });
+    mkRow(40, this.devLabel(), (btn) => {
       this.registry.set('devMode', !this.registry.get('devMode'));
       btn.setText(this.devLabel());
       AudioManager.instance.play('click');
     });
     panel.add(
       this.add
-        .text(0, 34, 'Dev mode: F3 in-game for item spawner,\nphase skip, weather, waves, water-walking', {
+        .text(0, 66, 'Dev mode: F3 in-game for item spawner,\nphase skip, weather, waves, water-walking', {
           fontFamily: 'monospace',
           fontSize: '7px',
           color: '#b3a686',
@@ -192,6 +247,10 @@ export class MenuScene extends Phaser.Scene {
     );
     bg.setInteractive();
     bg.on('pointerdown', () => this.toggleSettings());
+  }
+
+  private tutorialLabel(): string {
+    return this.registry.get('tutorial') === false ? 'TUTORIAL TIPS: OFF' : 'TUTORIAL TIPS: ON';
   }
 
   private makeButton(x: number, y: number, label: string, onClick: () => void): Phaser.GameObjects.Text {
@@ -219,13 +278,13 @@ export class MenuScene extends Phaser.Scene {
     }
     const lines = [
       'WASD ......... move (steers while at the wheel)',
-      'E ............ take/release wheel, trade, eat',
-      'Mouse ........ aim',
-      'Left click ... use weapon / chop trees',
-      'B ............ build mode (tiles & structures)',
-      'Q or Tab ..... ready the oar (weapon)',
-      '1-0 .......... select inventory slot',
-      'Right click .. drop 1 (Shift: whole stack)',
+      'E ............ take/release the wheel · trade',
+      'Mouse ........ aim   Left click ... use / chop',
+      '1 / 2 / 3 .... oar / weapon / food (2 again cycles)',
+      'F ............ eat food',
+      'SPACE ........ fire the deck cannons & crossbows',
+      'B ............ build mode (lay & repair planks)',
+      'Right click .. drop cargo (Shift: whole stack)',
       'Esc .......... pause',
       'M ............ mute    F2 ... debug overlay'
     ];

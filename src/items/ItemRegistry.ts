@@ -63,18 +63,9 @@ const defs: ItemDef[] = [
     sellValue: 2,
     buyValue: 3,
     usable: true,
-    throwable: true,
+    throwable: false,
     food: 2,
-    weapon: {
-      kind: 'thrown',
-      damage: 1,
-      knockback: 60,
-      cooldown: 0.45,
-      range: 140,
-      projectileSpeed: 150,
-      projectileTexture: 'item-food'
-    },
-    description: 'Eat with E, or throw it.'
+    description: 'Eat with F to mend a little health.'
   },
   {
     id: 'coconut',
@@ -84,18 +75,21 @@ const defs: ItemDef[] = [
     stackSize: 20,
     sellValue: 2,
     usable: true,
-    throwable: true,
+    throwable: false,
     food: 1,
-    weapon: {
-      kind: 'thrown',
-      damage: 3,
-      knockback: 110,
-      cooldown: 0.6,
-      range: 150,
-      projectileSpeed: 165,
-      projectileTexture: 'item-coconut'
-    },
-    description: 'Heavy. Throws hard.'
+    description: 'Edible in a pinch; cannons fire them as backup shot.'
+  },
+  {
+    id: 'dynamite',
+    name: 'Dynamite',
+    icon: 'item-dynamite',
+    worldSprite: 'item-dynamite',
+    stackSize: 20,
+    sellValue: 2,
+    buyValue: 4,
+    usable: true,
+    throwable: false,
+    description: 'Lob into the water — a short fuse, then a fish-shaking blast.'
   },
   {
     id: 'cloth',
