@@ -10,24 +10,19 @@ export interface Recipe {
   blurb: string;
 }
 
+/**
+ * Masts and sails used to be crafted here; they are now raised directly on
+ * the shipyard grid (Upgrade Boat), where you can see where they will sit.
+ */
 const recipes: Recipe[] = [
   {
-    id: 'sail-from-cloth',
-    name: 'Stitch a Sail',
-    inputs: [{ itemId: 'cloth', qty: 9 }],
-    output: { itemId: 'sail', qty: 1 },
-    coinCost: 0,
-    blurb: 'Bring nine cloth my way, and a sail you gain today.'
-  },
-  {
-    id: 'mast-from-wood',
-    name: 'Raise a Mast',
-    inputs: [{ itemId: 'wood', qty: 5 }],
-    output: { itemId: 'mast', qty: 1 },
-    coinCost: 2,
-    blurb: 'Five logs and a couple of coin — a mast so fine, the wind will pine.'
+    id: 'arrows-from-wood',
+    name: 'Whittle Arrows',
+    inputs: [{ itemId: 'wood', qty: 1 }],
+    output: { itemId: 'arrow', qty: 4 },
+    coinCost: 1,
+    blurb: 'One log, one coin, four shafts — fletched fine and flying fast.'
   }
-  // Future: more trader services…
 ];
 
 export const RecipeRegistry = {

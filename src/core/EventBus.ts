@@ -39,8 +39,10 @@ export enum GameEvent {
   DropRequested = 'drop-requested',
   /** UI requests: 'buy' | 'sell' | 'craft' with payload */
   TradeAction = 'trade-action',
-  /** { text: string } contextual tutorial banner */
-  TutorialHint = 'tutorial-hint'
+  /** { title: string, text: string, done: boolean } tutorial card (done clears it) */
+  TutorialHint = 'tutorial-hint',
+  /** UI pressed NEXT on a tutorial card */
+  TutorialAck = 'tutorial-ack'
 }
 
 /**

@@ -110,7 +110,8 @@ export class PauseScene extends Phaser.Scene {
         [
           'WASD move (steers at wheel)   mouse aim',
           'E wheel/trade   F eat   SPACE fire deck guns',
-          '1 oar  2 weapon (again: cycle)  3 food',
+          '1 hand weapon   2 thrower   3 food',
+          '(tap the same key again to cycle that slot)',
           'LMB use/chop   B build   RMB drop (shift: stack)',
           'Esc pause   M mute   F2 debug'
         ].join('\n'),

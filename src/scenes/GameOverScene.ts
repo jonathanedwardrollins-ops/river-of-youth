@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
 import { AudioManager } from '../audio/AudioManager';
+import { SaveManager } from '../systems/SaveManager';
 import { C } from '../gfx/Palette';
 import type { RunStats } from './GameScene';
 
@@ -75,17 +76,39 @@ export class GameOverScene extends Phaser.Scene {
       t.on('pointerout', () => t.setStyle({ backgroundColor: '#6e5636' }));
       t.on('pointerdown', cb);
     };
-    mkBtn(158, 'RESTART (R)', () => this.restart());
-    mkBtn(180, 'MAIN MENU', () => {
-      AudioManager.instance.play('click');
-      this.scene.start('Menu');
-    });
+    // A surviving save means a checkpoint stands — chiefly after falling to
+    // the Guardian, whose lake can be attempted again.
+    const save = SaveManager.load();
+    if (save) {
+      mkBtn(156, 'CONTINUE FROM CHECKPOINT', () => {
+        AudioManager.instance.play('click');
+        this.registry.set('seed', save.seed);
+        this.registry.set('difficulty', save.difficulty);
+        this.registry.set('endless', save.endless);
+        this.registry.set('devMode', save.devMode);
+        this.registry.set('loadSave', true);
+        this.scene.start('Game');
+      });
+      mkBtn(176, 'NEW VOYAGE (R)', () => this.restart());
+      mkBtn(196, 'MAIN MENU', () => {
+        AudioManager.instance.play('click');
+        this.scene.start('Menu');
+      });
+    } else {
+      mkBtn(158, 'RESTART (R)', () => this.restart());
+      mkBtn(180, 'MAIN MENU', () => {
+        AudioManager.instance.play('click');
+        this.scene.start('Menu');
+      });
+    }
 
     this.input.keyboard!.on('keydown-R', () => this.restart());
   }
 
   private restart(): void {
     AudioManager.instance.play('click');
+    SaveManager.clear(); // a fresh voyage leaves the old checkpoint behind
+    this.registry.set('loadSave', false);
     this.scene.start('Game');
   }
 }

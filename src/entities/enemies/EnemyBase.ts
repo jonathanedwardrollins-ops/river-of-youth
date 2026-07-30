@@ -3,7 +3,16 @@ import type { Player } from '../Player';
 import type { RaftManager } from '../../raft/RaftManager';
 import type { RiverChunkManager } from '../../world/RiverChunkManager';
 
-export type EnemyState = 'spawn' | 'approach' | 'target' | 'attack' | 'recover' | 'retreat' | 'dead';
+export type EnemyState =
+  | 'spawn'
+  | 'approach'
+  | 'target'
+  | 'attack'
+  | 'recover'
+  | 'retreat'
+  /** Downed and reeling — used by the Guardian while its jaws hang open. */
+  | 'stunned'
+  | 'dead';
 
 export interface EnemyContext {
   scene: Phaser.Scene;
@@ -16,6 +25,8 @@ export interface EnemyContext {
   /** A heavy strike rocked the whole boat (gator bite): scene reacts (FX). */
   onBoatShaken: (x: number, y: number) => void;
   onEnemyDied: (enemy: EnemyBase) => void;
+  /** The Guardian was knocked down by cannon fire — its jaws are open. */
+  onBossDowned?: (enemy: EnemyBase) => void;
   /** Today's trading post, if one stands (wildlife keeps its distance). */
   traderPos: () => { x: number; y: number } | null;
   sfx: (name: string) => void;
@@ -94,12 +105,17 @@ export abstract class EnemyBase {
     }
   }
 
-  takeDamage(amount: number, knockback: number, fromX: number, fromY: number): void {
-    if (this.dead) return;
-    this.health -= amount;
+  /** Shoves the creature away from a point (shared by hits and blasts). */
+  protected knock(knockback: number, fromX: number, fromY: number): void {
     const ang = Math.atan2(this.y - fromY, this.x - fromX);
     this.kx += Math.cos(ang) * knockback;
     this.ky += Math.sin(ang) * knockback;
+  }
+
+  takeDamage(amount: number, knockback: number, fromX: number, fromY: number): void {
+    if (this.dead) return;
+    this.health -= amount;
+    this.knock(knockback, fromX, fromY);
     this.sprite.setTintFill(0xffffff);
     this.ctx.scene.time.delayedCall(70, () => !this.dead && this.restoreTint());
     this.ctx.sfx('enemy-hit');

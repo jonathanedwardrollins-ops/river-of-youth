@@ -129,7 +129,19 @@ export class RaftManager {
 
   /** Whether the ship can change its downstream speed (mast + sail built). */
   get hasSailRig(): boolean {
-    return !!this.structures.findByDef('sailRig');
+    return this.sailRigCount > 0;
+  }
+
+  /** Rigged sails on deck. Each one beyond the first buys more top speed. */
+  get sailRigCount(): number {
+    return this.structures.all().filter((s) => s.def.id === 'sailRig').length;
+  }
+
+  /** Top speed multiplier the current canvas can pull. */
+  get maxSpeedMult(): number {
+    const rigs = this.sailRigCount;
+    if (rigs === 0) return 1;
+    return RaftConfig.sailSpeedMultMax + (rigs - 1) * RaftConfig.sailSpeedMultPerExtraRig;
   }
 
   /**
@@ -148,7 +160,7 @@ export class RaftManager {
       this.speedMult = Phaser.Math.Clamp(
         this.speedMult + steerX * dt * 0.9,
         RaftConfig.sailSpeedMultMin,
-        RaftConfig.sailSpeedMultMax
+        this.maxSpeedMult
       );
     } else {
       this.speedMult = 1;

@@ -39,52 +39,46 @@ describe('Trade.sell', () => {
   });
 });
 
-describe('crafting: nine cloth to one sail', () => {
-  const recipe = RecipeRegistry.get('sail-from-cloth')!;
+describe('crafting: whittling arrows', () => {
+  const recipe = RecipeRegistry.get('arrows-from-wood')!;
 
-  it('validates inputs', () => {
+  it('validates timber and the coin fee', () => {
     const inv = new InventoryManager(17);
-    inv.add('cloth', 8);
-    expect(canCraft(recipe, inv, 0)).toBe(false);
-    inv.add('cloth', 1);
-    expect(canCraft(recipe, inv, 0)).toBe(true);
+    expect(canCraft(recipe, inv, 10)).toBe(false); // no wood
+    inv.add('wood', 1);
+    expect(canCraft(recipe, inv, recipe.coinCost - 1)).toBe(false); // no fee
+    expect(canCraft(recipe, inv, recipe.coinCost)).toBe(true);
   });
 
-  it('consumes cloth and produces a sail', () => {
+  it('consumes wood and produces a bundle of arrows', () => {
     const inv = new InventoryManager(17);
-    inv.add('cloth', 12);
+    inv.add('wood', 3);
     const result = craft(recipe, inv, 5);
     expect(result.ok).toBe(true);
-    expect(inv.countOf('cloth')).toBe(3);
-    expect(inv.countOf('sail')).toBe(1);
+    expect(inv.countOf('wood')).toBe(2);
+    expect(inv.countOf('arrow')).toBe(recipe.output.qty);
+    expect(result.coins).toBe(5 - recipe.coinCost);
   });
 
-  it('changes nothing when inputs are missing', () => {
+  it('changes nothing when the inputs are missing', () => {
     const inv = new InventoryManager(17);
-    inv.add('cloth', 4);
     const result = craft(recipe, inv, 5);
     expect(result.ok).toBe(false);
-    expect(inv.countOf('cloth')).toBe(4);
-    expect(inv.countOf('sail')).toBe(0);
+    expect(inv.countOf('arrow')).toBe(0);
   });
 
   it('rolls back when the output does not fit', () => {
-    const inv = new InventoryManager(1); // 2 slots
-    inv.add('cloth', 9);
-    inv.add('wood', 20); // second slot full
-    // Removing 9 cloth frees its slot, so the sail fits: craft succeeds.
-    // Force the no-room case instead: fill both slots with non-inputs.
-    const inv2 = new InventoryManager(1);
-    inv2.add('wood', 20);
-    inv2.add('food', 20);
-    // No cloth at all: fails on validation rather than rollback, so emulate
-    // rollback by checking crafting with inputs spread across full slots.
-    expect(craft(recipe, inv2, 5).ok).toBe(false);
-    expect(inv2.countOf('wood')).toBe(20);
-    expect(inv2.countOf('food')).toBe(20);
-    // And the fitting case above:
-    expect(craft(recipe, inv, 5).ok).toBe(true);
-    expect(inv.countOf('sail')).toBe(1);
+    const inv = new InventoryManager(1); // 2 slots, both filled by non-inputs
+    inv.add('food', 20);
+    inv.add('cloth', 20);
+    expect(craft(recipe, inv, 5).ok).toBe(false);
+    expect(inv.countOf('food')).toBe(20);
+    expect(inv.countOf('cloth')).toBe(20);
+  });
+
+  it('masts and sails are no longer crafted — they are raised in the shipyard', () => {
+    expect(RecipeRegistry.get('mast-from-wood')).toBeUndefined();
+    expect(RecipeRegistry.get('sail-from-cloth')).toBeUndefined();
   });
 });
 

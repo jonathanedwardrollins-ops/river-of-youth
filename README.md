@@ -38,9 +38,10 @@ it left off when you're done).
 | **Mouse** | Aim |
 | **Left click** | Use weapon / chop trees / place in build mode |
 | **B** | Toggle build mode (raft tiles and deck structures) |
-| **1** | Ready the permanent oar (**Q**/**Tab** also work) |
-| **2** | Ready your carried weapon — press **2** again to cycle (sword → bow → crossbow → hatchet → dynamite) |
+| **1** | Hand weapons — oar → sword → hatchet (**Q**/**Tab** also reach it) |
+| **2** | Throwers — bow → crossbow → dynamite |
 | **3** | Ready food |
+| *(same key again)* | Cycles to the next thing that slot holds |
 | **Right-click a cargo icon** | Drop one unit (**Shift**: whole stack) |
 | **Esc** | Pause / close menus |
 | **M** | Mute |
@@ -68,31 +69,41 @@ it left off when you're done).
   conditions), and **Developer Mode** — with it on, F3 opens a dev panel
   in-game (item spawner, day/night skip, weather toggle, enemy waves,
   water-walking, +10 miles, sail straight to the boss).
-- **The voyage autosaves at every dawn.** A **CONTINUE** button appears
-  on the menu whenever a save exists and resumes that dawn exactly —
-  hull layout, fittings, cargo, coins, armor, and mile. Losing the run
-  (or winning it) clears the save.
-- **The 3-slot loadout**: slot 1 is your permanent oar, slot 2 your
-  carried weapon (press 2 again to cycle what you own), slot 3 food (F
-  eats). Everything else you pick up — wood, cloth, ammo, ore — stacks
-  as **cargo** along the bottom of the screen; right-click a stack to
-  drop it. Nothing is thrown anymore except **dynamite**, which must be
-  lobbed into water, fizzes for a moment, and shreds everything swimming
-  nearby.
+- **The voyage autosaves at every dawn and every dusk**, and again the
+  moment the Guardian's lake opens. A **CONTINUE** button appears on the
+  menu whenever a save exists and resumes that moment exactly — hull
+  layout, fittings, cargo, coins, armor, and mile. Winning clears it, and
+  so does an ordinary death; **falling to the Guardian does not** — the
+  game-over screen offers CONTINUE FROM CHECKPOINT so the lake can be
+  fought again.
+- **The 3-slot loadout**: slot 1 holds hand weapons (the oar always, plus
+  any sword or hatchet you own), slot 2 holds throwers (bow, crossbow,
+  dynamite), slot 3 holds food — **F** eats. Tap a slot's key again to
+  cycle what it holds; dots above the slot show how many alternatives are
+  in it. Everything else you pick up stacks as **cargo** along the bottom
+  of the screen; right-click a stack to drop it. **Dynamite** is the only
+  thing you throw: it lands exactly where you click, however far, fizzes
+  for a moment, and shreds everything swimming nearby.
+- **Nothing on deck blocks you** — walk straight over cannons, the wheel,
+  masts and lanterns.
 - **The shipyard** (UPGRADE BOAT at any trader) highlights **every legal
-  target in green** — open water for new planks, planks for a fitting
-  you just bought, landing spots for a piece you picked up — and its
-  REPAIR (1 wood) and REINFORCE (2 wood) tools patch or iron-strap
-  individual planks. Once you buy a fitting **you must place it** before
-  the shipyard lets you leave.
+  target in green** — open water for new planks, planks for a fitting you
+  just bought, landing spots for a piece you picked up. Its **PATCH
+  PLANK** (1 wood + 2 coins) and **PLATE PLANK** (3 wood + 5 coins) tools
+  work one plank at a time; there is no plate-the-whole-hull purchase.
+  Masts and sails are raised here too, placed on the grid where you can
+  see them — and **a sail only hangs on a mast you have already raised**.
+  Rig a second mast and sail and the ship runs faster still. Once you buy
+  a fitting **you must place it** before the shipyard lets you leave.
 - **At mile 100 the river opens into a wide, dark lake** and the
-  **Guardian of the Fountain** rises — a loch monster with a mountain of
-  health. The current dies in the lake: the wheel steers the ship freely
-  in all four directions. Small arms barely scratch the beast (capped to
-  1) — **cannon fire brings it down**. It circles, lunges, breaks planks,
-  backs off, and dives untouchable to resurface on your flank, piranha
-  escorts in tow. Fell it and it sinks beneath the surface — and the
-  **Fountain of Youth springs up in its place.**
+  **Guardian of the Fountain** rises. The current dies in the lake: the
+  wheel steers the ship freely in all four directions. Nothing pierces the
+  beast's hide — the fight is a rhythm. **Three cannonballs bring it
+  down** with its jaws hanging open; **throw a stick of dynamite into the
+  open mouth** while it reels, and that costs it one of its five lives.
+  Miss the window and it dives, resurfaces on your flank, and you start
+  the count again. Five mouthfuls and it sinks — and the **Fountain of
+  Youth springs up in its place.**
 - **Mid-river rocks churn with rapids.** The white water quickens your
   approach and tugs the hull toward the stone — steer wide *early*. A
   graze splinters planks (4 damage) but never deletes one outright.
@@ -136,14 +147,22 @@ it left off when you're done).
   their charge toward you and stay on task) and **snakes** coiled by the
   trees you'd like to chop.
 - Nights start gentle and get progressively meaner — crocodiles join
-  from night 3, fighting in passes: charge, one tile-breaking bite, then
-  a long back-off before the next run. From night 3 enemies come tougher
-  in visible tiers (red-eyed → purple → striped).
+  from night 3, and they are **fast**: a hard charge, a short telegraph,
+  an explosive lunge that breaks a plank, then a long back-off before the
+  next run. From night 3 enemies come tougher in visible tiers (red-eyed
+  → purple → striped).
 - The ship caps at **16 tiles**. In build mode, click open water to
-  extend, a damaged tile to **repair** (1 wood), or a healthy tile to
-  **reinforce** with iron-strapped planks (2 wood — survives a gator
-  bite). Moving with WASD exits build mode.
+  extend, a damaged plank to **patch** it (1 wood + 2 coins), or a sound
+  one to **plate** it (3 wood + 5 coins — survives a gator bite). Moving
+  with WASD exits build mode.
+- No item type stacks past **100** all told, however many slots it spans.
 - You lose when your health hits zero or no raft tiles remain.
+- **Tutorial**: on easy voyages a card stops the world at each new idea —
+  the goal, the helm, growing the ship for cargo room, lumber, merchants,
+  the loadout, cycling weapons, the night, damage — and waits for **NEXT**
+  so nothing scrolls past unread. Lessons you have already worked out are
+  skipped, **Esc** dismisses the course, and hard, endless and resumed
+  voyages are never taught. It can also be switched off in SETTINGS.
 
 ## Architecture
 

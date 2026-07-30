@@ -50,10 +50,17 @@ export class InventoryManager {
     return this.slots.reduce((sum, s) => (s?.itemId === itemId ? sum + s.qty : sum), 0);
   }
 
-  /** Adds up to qty items. Returns how many were actually added. */
+  /**
+   * Adds up to qty items. Returns how many were actually added.
+   * No item type may exceed MAX_STACK in total across the whole hold.
+   */
   add(itemId: string, qty: number): number {
     const def = ItemRegistry.get(itemId);
     const stackCap = Math.min(def.stackSize, MAX_STACK);
+    // Hard ceiling per item type, however many slots it is spread across.
+    const roomForType = Math.max(0, MAX_STACK - this.countOf(itemId));
+    qty = Math.min(qty, roomForType);
+    if (qty <= 0) return 0;
     let remaining = qty;
     // Fill existing stacks first.
     for (let i = 0; i < this.capacity && remaining > 0; i++) {

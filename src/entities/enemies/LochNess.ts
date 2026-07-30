@@ -5,17 +5,24 @@ import { BossConfig } from '../../config/BalanceConfig';
 /**
  * The Guardian of the Fountain — a loch monster ruling the lake at mile 100.
  * Fights in long arcs: circle, lunge, bite the hull, back off, and now and
- * then dive under (untouchable) to resurface on your flank. Small arms
- * barely dent it; cannon fire is what brings it down.
+ * then dive under (untouchable) to resurface on your flank.
+ *
+ * Its hide turns everything aside. The only way to hurt it: pound it with
+ * three cannonballs to bring it down, then throw a stick of dynamite into
+ * the open jaws while it is reeling. Five mouthfuls end the Guardian.
  */
 export class LochNess extends EnemyBase {
   readonly kind = 'lochness';
+  /** Health counts remaining stages — one per stick of dynamite swallowed. */
   maxHealth: number;
+  /** Cannonball hits landed since it last went down. */
+  cannonHits = 0;
   private diveTimer: number;
   private targetCell: { gx: number; gy: number } | null = null;
   private retreatAngle = 0;
   private surfaceAt: { x: number; y: number } | null = null;
   private ripple?: Phaser.GameObjects.Sprite;
+  private stunTimer = 0;
 
   constructor(ctx: EnemyContext, x: number, y: number, health: number) {
     super(ctx, 'nessie', x, y, health);
@@ -25,6 +32,16 @@ export class LochNess extends EnemyBase {
     this.sprite.setDepth(5.9);
     this.diveTimer = this.rngRange(BossConfig.diveIntervalRange);
     this.setState('approach');
+  }
+
+  /** Downed with its jaws open — the only window dynamite can hurt it. */
+  get mouthOpen(): boolean {
+    return this.state === 'stunned';
+  }
+
+  /** Cannonballs needed before the next knockdown. */
+  get hitsUntilStun(): number {
+    return Math.max(0, BossConfig.cannonHitsToStun - this.cannonHits);
   }
 
   private rngRange([a, b]: [number, number]): number {
@@ -37,9 +54,17 @@ export class LochNess extends EnemyBase {
 
   protected tick(dt: number): void {
     const player = this.ctx.player;
-    if (this.state !== 'spawn') this.diveTimer -= dt;
+    if (this.state !== 'spawn' && this.state !== 'stunned') this.diveTimer -= dt;
 
     switch (this.state) {
+      case 'stunned': {
+        // Downed: it thrashes at the surface, jaws agape, and cannot bite.
+        this.stunTimer -= dt;
+        this.sprite.x += Math.sin(this.stateTime * 9) * 10 * dt;
+        this.sprite.y += Math.sin(this.stateTime * 5) * 6 * dt;
+        if (this.stunTimer <= 0) this.recoverFromStun();
+        break;
+      }
       case 'approach': {
         // Time to vanish beneath the surface?
         if (this.diveTimer <= 0) {
@@ -125,6 +150,50 @@ export class LochNess extends EnemyBase {
     if (this.state !== 'spawn') this.clampToWater(16);
   }
 
+  /** Three cannonballs land: the Guardian goes down, jaws wide. */
+  private goDown(): void {
+    this.cannonHits = 0;
+    this.stunTimer = BossConfig.stunSeconds;
+    this.setState('stunned');
+    this.sprite.setVisible(true);
+    this.ripple?.destroy();
+    this.ripple = undefined;
+    this.surfaceAt = null;
+    this.sprite.setTintFill(0xffdd88);
+    this.ctx.scene.time.delayedCall(120, () => !this.dead && this.restoreTint());
+    this.ctx.sfx('croc-strike');
+    this.ctx.shake(0.03);
+    this.ctx.onBossDowned?.(this);
+  }
+
+  private recoverFromStun(): void {
+    this.restoreTint();
+    this.diveTimer = this.rngRange(BossConfig.diveIntervalRange);
+    this.ctx.sfx('night');
+    this.setState('recover');
+  }
+
+  /**
+   * A stick of dynamite goes down the open throat. One stage of the
+   * Guardian's life goes with it.
+   */
+  swallowDynamite(): boolean {
+    if (this.dead || !this.mouthOpen) return false;
+    this.health -= 1;
+    this.ctx.shake(0.05);
+    this.ctx.sfx('croc-strike');
+    this.sprite.setTintFill(0xff5544);
+    this.ctx.scene.time.delayedCall(180, () => !this.dead && this.restoreTint());
+    if (this.health <= 0) {
+      this.die();
+      return true;
+    }
+    // Wounded and furious: it dives straight off to regroup.
+    this.stunTimer = 0;
+    this.beginDive();
+    return true;
+  }
+
   private shipCenter(): { x: number; y: number } {
     const b = this.ctx.raft.grid.count > 0 ? this.ctx.raft.grid.bounds() : null;
     return {
@@ -181,11 +250,22 @@ export class LochNess extends EnemyBase {
     this.setState('approach');
   }
 
-  /** Ancient hide: small arms are shrugged to a scratch; cannons hurt. */
+  /**
+   * Ancient hide: nothing pierces it. Cannonballs stagger the beast — three
+   * bring it down with its jaws open — but only dynamite in the throat
+   * (see swallowDynamite) actually costs it a stage of life.
+   */
   takeDamage(amount: number, knockback: number, fromX: number, fromY: number): void {
-    if (this.diving) return; // untouchable below the surface
-    const dealt = amount >= BossConfig.heavyHitThreshold ? amount : Math.min(amount, BossConfig.smallArmsCap);
-    super.takeDamage(dealt, knockback * 0.1, fromX, fromY);
+    if (this.diving || this.dead) return; // untouchable below the surface
+    // Flash and shove, but never bleed.
+    this.sprite.setTintFill(0xffffff);
+    this.ctx.scene.time.delayedCall(70, () => !this.dead && this.restoreTint());
+    this.knock(knockback * 0.1, fromX, fromY);
+    if (this.mouthOpen) return; // already down; cannonballs do nothing more
+    if (amount < BossConfig.heavyHitThreshold) return; // small arms bounce off
+    this.cannonHits += 1;
+    this.ctx.sfx('wood-crack');
+    if (this.cannonHits >= BossConfig.cannonHitsToStun) this.goDown();
   }
 
   /** Death: the Guardian sinks, and something wonderful rises. */

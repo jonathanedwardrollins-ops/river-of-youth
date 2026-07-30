@@ -35,10 +35,15 @@ export const RaftConfig = {
   maxTiles: 16,
   /** Wood required to craft one new plank. */
   woodPerTile: 3,
-  /** Wood to repair a damaged tile to full. */
+  /** Patching a damaged plank back to full: timber and the shipwright's fee. */
   repairWoodCost: 1,
-  /** Wood to upgrade a healthy tile to reinforced planks. */
-  upgradeWoodCost: 2,
+  repairCoinCost: 2,
+  /**
+   * Hull plating, plank by plank — iron-strapped timber costs both materials
+   * and coin, and every plank must be paid for separately.
+   */
+  upgradeWoodCost: 3,
+  upgradeCoinCost: 5,
   /**
    * Downstream current speed (px/s). The hull is locked to this — the ship
    * cannot speed up or slow down unless a mast + sail rig is constructed.
@@ -49,6 +54,8 @@ export const RaftConfig = {
   /** With a sail rig: A/D scale the target speed within this range. */
   sailSpeedMultMin: 0.35,
   sailSpeedMultMax: 2.0,
+  /** Every rig beyond the first adds this much to the top speed. */
+  sailSpeedMultPerExtraRig: 0.6,
   /** Velocity drag per second (fraction retained ≈ e^-drag). */
   drag: 1.4,
   maxSpeedY: 55,
@@ -163,8 +170,17 @@ export const MilestoneConfig = {
 export const BossConfig = {
   /** The lake opens and the fight begins at this mile. */
   mile: 100,
+  /**
+   * The Guardian's hide is impervious: only dynamite down its open throat
+   * hurts it. Health counts *stages* — five successful mouth blasts.
+   */
+  stages: 5,
   health: 160,
   easyHealth: 100,
+  /** Cannonball hits needed to down it and force its jaws open. */
+  cannonHitsToStun: 3,
+  /** How long the jaws stay open once it is downed (seconds). */
+  stunSeconds: 6,
   contactDamage: 3,
   /** A bite breaks a plain plank outright. */
   tileDamage: 10,
@@ -331,15 +347,16 @@ export const EnemyConfig = {
   },
   crocodile: {
     health: 14,
-    /** Charge speed toward the hull. */
-    speed: 44,
-    lungeSpeed: 95,
+    /** Charge speed toward the hull — gators close fast. */
+    speed: 62,
+    /** The lunge itself is explosive: little warning, lots of speed. */
+    lungeSpeed: 150,
     damage: 3,
     /** One bite breaks a base tile outright (reinforced planks survive one). */
     tileDamage: 10,
     biteCooldown: 2.2,
     /** Short telegraph before the bite lands. */
-    latchSeconds: 0.5,
+    latchSeconds: 0.35,
     /** After a bite the gator backs well off before charging again. */
     retreatSeconds: 3.5,
     retreatSpeed: 38,
@@ -527,9 +544,8 @@ export const DynamiteConfig = {
   fuseSeconds: 1.4,
   /** Blast radius (px) and damage to water hostiles. */
   radius: 44,
-  damage: 8,
-  /** How far from the player it can be lobbed (px). */
-  throwRange: 70
+  damage: 8
+  // No throw range: a stick lands exactly where you click, however far.
 };
 
 /**

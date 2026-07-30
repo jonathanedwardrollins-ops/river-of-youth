@@ -55,7 +55,9 @@ describe('the two brothers', () => {
     expect(keys(thayne)).toEqual(expect.arrayContaining(counter));
     const { BOAT_STOCK } = await import('../src/systems/TradeLogic');
     const boatKeys = BOAT_STOCK.map((e) => e.key);
-    expect(boatKeys).toEqual(expect.arrayContaining(['cannon', 'autoxbow', 'lantern', 'mast', 'sail', 'plating']));
+    expect(boatKeys).toEqual(expect.arrayContaining(['cannon', 'autoxbow', 'lantern', 'mast', 'sail']));
+    // Hull plating is no longer an all-at-once purchase — it is per-plank.
+    expect(boatKeys).not.toContain('plating');
   });
 
   it('shipyard: planks move without splitting the ship, cargo rules hold', async () => {
@@ -353,5 +355,51 @@ describe('bounties and the unlosable lantern', () => {
       expect(d.chance).toBeLessThanOrEqual(1);
       expect(d.table.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('loadout, hull economy and the Guardian', () => {
+  it('the Guardian needs three cannonballs per knockdown and five mouthfuls', async () => {
+    const { BossConfig } = await import('../src/config/BalanceConfig');
+    expect(BossConfig.cannonHitsToStun).toBe(3);
+    expect(BossConfig.stages).toBe(5);
+    expect(BossConfig.stunSeconds).toBeGreaterThan(2); // a real window to aim in
+  });
+
+  it('dynamite has no throw range — it lands where you click', async () => {
+    const cfg = (await import('../src/config/BalanceConfig')).DynamiteConfig as Record<string, unknown>;
+    expect(cfg.throwRange).toBeUndefined();
+    expect(cfg.radius).toBeGreaterThan(0);
+  });
+
+  it('hull work costs both timber and coin, and plating is per plank', async () => {
+    const { RaftConfig } = await import('../src/config/BalanceConfig');
+    expect(RaftConfig.repairCoinCost).toBeGreaterThan(0);
+    expect(RaftConfig.upgradeWoodCost).toBe(3);
+    expect(RaftConfig.upgradeCoinCost).toBe(5);
+  });
+
+  it('alligators charge and lunge harder than they used to', async () => {
+    const { EnemyConfig } = await import('../src/config/BalanceConfig');
+    expect(EnemyConfig.crocodile.speed).toBeGreaterThan(50);
+    expect(EnemyConfig.crocodile.lungeSpeed).toBeGreaterThanOrEqual(140);
+    expect(EnemyConfig.crocodile.lungeSpeed).toBeGreaterThan(EnemyConfig.crocodile.speed);
+  });
+
+  it('no item type may exceed one hundred all told', async () => {
+    const { InventoryManager } = await import('../src/systems/InventoryManager');
+    const { MAX_STACK } = await import('../src/config/BalanceConfig');
+    const inv = new InventoryManager(17); // plenty of slots
+    expect(inv.add('wood', 250)).toBe(MAX_STACK);
+    expect(inv.countOf('wood')).toBe(MAX_STACK);
+    expect(inv.add('wood', 10)).toBe(0); // brim full
+    expect(inv.add('food', 20)).toBe(20); // a different type is unaffected
+  });
+
+  it('arrows can be whittled at the counter', async () => {
+    const { RecipeRegistry } = await import('../src/items/RecipeRegistry');
+    const r = RecipeRegistry.get('arrows-from-wood')!;
+    expect(r.output.itemId).toBe('arrow');
+    expect(r.output.qty).toBeGreaterThan(1);
   });
 });

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { enemiesForNight, TreeConfig, EncounterConfig } from '../src/config/BalanceConfig';
 import { OAR_WEAPON, ItemRegistry } from '../src/items/ItemRegistry';
-import { RecipeRegistry, canCraft, craft } from '../src/items/RecipeRegistry';
-import { InventoryManager } from '../src/systems/InventoryManager';
+
 import { StructureManager } from '../src/raft/StructureManager';
 
 describe('progressive night difficulty', () => {
@@ -57,27 +56,27 @@ describe('tree chopping math', () => {
   });
 });
 
-describe('mast recipe', () => {
-  const recipe = RecipeRegistry.get('mast-from-wood')!;
-
-  it('needs five wood and the coin fee', () => {
-    const inv = new InventoryManager(17);
-    inv.add('wood', 5);
-    expect(canCraft(recipe, inv, recipe.coinCost - 1)).toBe(false);
-    expect(canCraft(recipe, inv, recipe.coinCost)).toBe(true);
+describe('rigging (shipyard, not the craft counter)', () => {
+  it('a sail may only be raised on a mast', async () => {
+    const { StructureDefs } = await import('../src/raft/StructureManager');
+    expect(StructureDefs.sailRig.placeOn).toBe('mast');
   });
 
-  it('produces a mast item', () => {
-    const inv = new InventoryManager(17);
-    inv.add('wood', 6);
-    const result = craft(recipe, inv, 10);
-    expect(result.ok).toBe(true);
-    expect(inv.countOf('mast')).toBe(1);
-    expect(inv.countOf('wood')).toBe(1);
-    expect(result.coins).toBe(10 - recipe.coinCost);
+  it('every rig beyond the first buys more top speed', async () => {
+    const { RaftConfig } = await import('../src/config/BalanceConfig');
+    expect(RaftConfig.sailSpeedMultPerExtraRig).toBeGreaterThan(0);
+    const one = RaftConfig.sailSpeedMultMax;
+    const two = RaftConfig.sailSpeedMultMax + RaftConfig.sailSpeedMultPerExtraRig;
+    expect(two).toBeGreaterThan(one);
+  });
+
+  it('nothing on deck blocks the crew', async () => {
+    const { StructureDefs } = await import('../src/raft/StructureManager');
+    for (const def of Object.values(StructureDefs)) {
+      expect(def.collides).toBe(false);
+    }
   });
 });
-
 describe('structure placement rules', () => {
   it('a sail rig may only go on a mast', () => {
     const s = new StructureManager();

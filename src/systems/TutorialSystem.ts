@@ -1,7 +1,11 @@
 /**
- * Contextual tutorial tips for first voyages. Each tip fires once, when the
- * moment it teaches actually arrives; tips a player beats to the punch are
- * skipped silently. On by default, off via the menu settings toggle.
+ * Contextual tutorial for first voyages. Each lesson arrives at the moment
+ * it becomes useful, stops the world, and waits for the player to press
+ * NEXT — nothing scrolls past unread. Lessons the player has already worked
+ * out for themselves are retired silently.
+ *
+ * Only easy voyages are taught: hard, endless and resumed runs are left
+ * alone, and Esc dismisses the whole course at any time.
  */
 import { eventBus, GameEvent } from '../core/EventBus';
 import type { GameScene } from '../scenes/GameScene';
@@ -12,17 +16,19 @@ interface TutStep {
   when: () => boolean;
   /** Already learned it — retire the tip without showing. */
   skip?: () => boolean;
+  title: string;
   text: () => string;
 }
 
-const WEAPON_IDS = ['sword', 'bow', 'crossbow', 'hatchet', 'dynamite'];
-
 export class TutorialSystem {
   private t = 0;
-  private cooldown = 0;
   private done = new Set<string>();
   private steered = false;
+  private chopped = false;
+  private traded = false;
   private steps: TutStep[];
+  /** A lesson is on screen and the world is held still. */
+  showing: string | null = null;
 
   constructor(
     private gs: GameScene,
@@ -32,17 +38,38 @@ export class TutorialSystem {
     this.steps = [
       {
         id: 'goal',
-        when: () => this.t > 2,
+        when: () => this.t > 1.5,
+        title: 'THE EXPEDITION',
         text: () =>
-          g.endless
-            ? 'Your goal: survive as many nights as you can. If you or your ship go down, the voyage ends.'
-            : 'Your goal: survive the nights and reach mile 100. If you or your ship go down, the voyage ends.'
+          'Raft downriver to the Fountain of Youth at mile 100, surviving every night on the way.\n' +
+          'If you fall — or your ship is torn apart — the expedition is over.'
       },
       {
         id: 'steer',
-        when: () => this.t > 10,
+        when: () => this.t > 8,
         skip: () => this.steered,
-        text: () => "Walk to the ship's wheel and press E to steer (W/S). Press E again to let go."
+        title: 'TAKE THE HELM',
+        text: () =>
+          "Walk onto the ship's wheel and press E to take it. W and S steer toward either bank.\n" +
+          'Press E again to let go — the ship keeps drifting without you.'
+      },
+      {
+        id: 'raft',
+        when: () => this.t > 22,
+        title: 'BUILD A BIGGER SHIP',
+        text: () =>
+          `Your hold grows with your ship: more planks, more cargo slots. Right now you have ${g.inventory.capacity}.\n` +
+          'Press B for build mode and click open water beside the hull to lay a plank (3 wood).\n' +
+          'Widen the deck before you reach a merchant, or you will have nowhere to put what you buy.'
+      },
+      {
+        id: 'chop',
+        when: () => this.t > 40,
+        skip: () => this.chopped,
+        title: 'LUMBER',
+        text: () =>
+          'The river gives away little. Steer ashore and click a tree to chop it —\n' +
+          'ten swings with the oar, or three with a hatchet.'
       },
       {
         id: 'merchant',
@@ -50,44 +77,85 @@ export class TutorialSystem {
           const stand = g.trader.stand;
           if (!stand) return false;
           const cx = g.cameras.main.scrollX;
-          return stand.x > cx - 20 && stand.x < cx + 500;
+          return stand.x > cx - 20 && stand.x < cx + 480;
         },
-        text: () => 'A merchant ashore! Steer close, walk over, and press E beside the stand to trade.'
+        skip: () => this.traded,
+        title: 'A MERCHANT ASHORE',
+        text: () =>
+          'A trading post! Steer close, step ashore, and press E beside the stand.\n' +
+          'The brothers sell tools, weapons, ammunition, ship fittings and armor.'
       },
       {
-        id: 'chop',
-        when: () => this.t > 40,
-        text: () => 'Trees hide lumber — go ashore and chop them with clicks (10 oar whacks, or 3 with a hatchet).'
+        id: 'slots',
+        when: () => g.meleeCycle().length > 1 || g.rangedCycle().length > 0,
+        title: 'YOUR LOADOUT',
+        text: () =>
+          'Slot 1 holds hand weapons — the oar, then any sword or hatchet you own.\n' +
+          'Slot 2 holds throwers: bow, crossbow, dynamite. Slot 3 is food (F eats).\n' +
+          'Press a slot key again to cycle through what it holds.'
       },
       {
-        id: 'inventory',
-        when: () => g.inventory.slots.some((s) => s && WEAPON_IDS.includes(s.itemId)),
-        text: () => 'Slot 1 is your oar, slot 2 your weapon (press 2 again to cycle), slot 3 your food. F eats.'
-      },
-      {
-        id: 'night',
-        when: () => g.dayNight.phase === 'night',
-        text: () => 'Night creatures drop coins and loot when slain — fight with clicks; SPACE fires your deck guns.'
+        id: 'cycle',
+        when: () => g.meleeCycle().length + g.rangedCycle().length >= 3,
+        title: 'CYCLING WEAPONS',
+        text: () =>
+          'You are carrying several weapons now. Tap 1 repeatedly to run through your\n' +
+          'hand weapons, or 2 for your throwers — the slot shows which one is ready.'
       },
       {
         id: 'cargo',
         when: () => g.inventory.slots.filter((s) => s).length >= 4,
-        text: () => 'Cargo piles up bottom-left. Right-click a stack to drop one (hold Shift to drop it all).'
+        title: 'CARGO',
+        text: () =>
+          'Everything else you gather stacks along the bottom of the screen.\n' +
+          'Right-click a stack to drop one, or hold Shift to drop the lot.'
+      },
+      {
+        id: 'night',
+        when: () => g.dayNight.phase === 'night',
+        title: 'THE NIGHT',
+        text: () =>
+          'Creatures come with the dark, and they carry coin and loot when felled.\n' +
+          'Click to swing or shoot; press SPACE to fire every cannon and crossbow on deck.'
       },
       {
         id: 'repair',
         when: () => g.raft.grid.all().some((t) => t.health < t.maxHealth),
-        text: () => 'Your hull is taking damage! Repair planks in build mode (B) or at a shipyard — lose them all and you sink.'
+        title: 'DAMAGE',
+        text: () =>
+          'Your hull is splintering. In build mode (B) click a damaged plank to patch it,\n' +
+          'or plate a sound one for double strength. A merchant shipyard does both too.'
       }
     ];
   }
 
+  /** Everything left unshown is abandoned (Esc, or leaving easy mode). */
+  skipAll(): void {
+    this.enabled = false;
+    this.showing = null;
+    for (const s of this.steps) this.done.add(s.id);
+    eventBus.emit(GameEvent.TutorialHint, { text: '', title: '', done: true });
+  }
+
+  /** Player pressed NEXT: retire the lesson and let the world move again. */
+  acknowledge(): void {
+    if (!this.showing) return;
+    this.showing = null;
+    eventBus.emit(GameEvent.TutorialHint, { text: '', title: '', done: true });
+  }
+
+  /** Watch for the player teaching themselves — those lessons are dropped. */
+  noteAction(what: 'steer' | 'chop' | 'trade'): void {
+    if (what === 'steer') this.steered = true;
+    if (what === 'chop') this.chopped = true;
+    if (what === 'trade') this.traded = true;
+  }
+
   update(dt: number): void {
-    if (!this.enabled || this.done.size >= this.steps.length) return;
+    if (!this.enabled || this.showing) return;
+    if (this.done.size >= this.steps.length) return;
     this.t += dt;
-    this.cooldown -= dt;
     if (this.gs.atWheel) this.steered = true;
-    if (this.cooldown > 0) return;
     for (const step of this.steps) {
       if (this.done.has(step.id)) continue;
       if (step.skip?.()) {
@@ -96,9 +164,9 @@ export class TutorialSystem {
       }
       if (step.when()) {
         this.done.add(step.id);
-        eventBus.emit(GameEvent.TutorialHint, { text: step.text() });
-        this.cooldown = 10; // let each lesson breathe
-        break;
+        this.showing = step.id;
+        eventBus.emit(GameEvent.TutorialHint, { title: step.title, text: step.text(), done: false });
+        return;
       }
     }
   }

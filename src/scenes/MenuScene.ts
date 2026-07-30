@@ -280,13 +280,14 @@ export class MenuScene extends Phaser.Scene {
       'WASD ......... move (steers while at the wheel)',
       'E ............ take/release the wheel · trade',
       'Mouse ........ aim   Left click ... use / chop',
-      '1 / 2 / 3 .... oar / weapon / food (2 again cycles)',
-      'F ............ eat food',
+      '1 ............ hand weapon: oar / sword / hatchet',
+      '2 ............ thrower: bow / crossbow / dynamite',
+      '             (tap the same key again to cycle)',
+      '3 / F ........ ready food / eat',
       'SPACE ........ fire the deck cannons & crossbows',
       'B ............ build mode (lay & repair planks)',
       'Right click .. drop cargo (Shift: whole stack)',
-      'Esc .......... pause',
-      'M ............ mute    F2 ... debug overlay'
+      'Esc .......... pause   M ... mute   F2 ... debug'
     ];
     const panel = this.add.container(GAME_WIDTH / 2, 130).setDepth(10);
     const bg = this.add

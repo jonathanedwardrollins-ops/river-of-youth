@@ -12,7 +12,7 @@ export interface StockEntry {
   itemId?: string;
   qty?: number;
   /** Non-inventory purchases handled by the scene. */
-  special?: 'armor-hat' | 'armor-shirt' | 'armor-shoes' | 'hull-plating';
+  special?: 'armor-hat' | 'armor-shirt' | 'armor-shoes';
 }
 
 /** Both brothers stock the essentials. */
@@ -33,14 +33,17 @@ const ARMS_STOCK: StockEntry[] = [
   { key: 'dynamite3', label: 'Dynamite ×3', icon: 'item-dynamite', price: 9, itemId: 'dynamite', qty: 3 }
 ];
 
-/** Ship parts, bought and fitted inside the Upgrade Boat menu. */
-export const BOAT_STOCK: Array<{ key: string; label: string; icon: string; price: number; structureId?: string; special?: 'hull-plating' }> = [
+/**
+ * Ship parts, bought and fitted inside the Upgrade Boat menu. Every one of
+ * these is placed on the shipyard grid — the rigging included, since a sail
+ * only hangs on a mast you have already raised.
+ */
+export const BOAT_STOCK: Array<{ key: string; label: string; icon: string; price: number; structureId: string }> = [
   { key: 'cannon', label: 'Cannon', icon: 'item-cannon', price: 28, structureId: 'cannon' },
   { key: 'autoxbow', label: 'Auto Crossbow', icon: 'item-crossbow', price: 20, structureId: 'mountedCrossbow' },
   { key: 'lantern', label: 'Lantern', icon: 'item-lantern', price: 10, structureId: 'lantern' },
-  { key: 'mast', label: 'Mast', icon: 'item-mast', price: 10, structureId: 'mast' },
-  { key: 'sail', label: 'Sail', icon: 'item-sail', price: 25, structureId: 'sailRig' },
-  { key: 'plating', label: 'Hull Plating (all)', icon: 'item-wood', price: 30, special: 'hull-plating' }
+  { key: 'mast', label: 'Raise a Mast', icon: 'item-mast', price: 10, structureId: 'mast' },
+  { key: 'sail', label: 'Craft a Sail', icon: 'item-sail', price: 25, structureId: 'sailRig' }
 ];
 
 /**

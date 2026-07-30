@@ -92,9 +92,11 @@ export class GameScene extends Phaser.Scene {
    */
   placingStructure: { defId: string; label: string; reopenShop: boolean } | null = null;
   private buildPreview!: Phaser.GameObjects.Rectangle;
-  /** Action loadout: 0 = oar, 1 = carried weapon (2 cycles), 2 = food. */
+  /** Action loadout: 0 = hand weapon, 1 = projectile, 2 = food. */
   actionSlot: 0 | 1 | 2 = 0;
-  weaponIndex = 0;
+  /** Which entry each slot's cycle is resting on. */
+  meleeIndex = 0;
+  rangedIndex = 0;
   /** Lit dynamite bobbing in the water. */
   private dynamites: Array<{ sprite: Phaser.GameObjects.Image; fuse: number; dead: boolean }> = [];
 
@@ -126,6 +128,9 @@ export class GameScene extends Phaser.Scene {
   private rainLeft = 0;
   /** Personal armor levels (hat/shirt/shoes, 0..3). */
   armor = { hat: 0, shirt: 0, shoes: 0 };
+  /** A merchant's standing recommendation, shown atop the shop ('' = none). */
+  traderTip = '';
+  private metATrader = false;
   /** Ore shimmers beside rocks, revealed by lantern light. */
   private ores: Array<{
     x: number;
@@ -224,6 +229,11 @@ export class GameScene extends Phaser.Scene {
         this.sfx('wood-crack');
       },
       onBoatShaken: (x, y) => this.onBoatShaken(x, y),
+      onBossDowned: (e) => {
+        this.cameras.main.flash(160, 255, 220, 140);
+        eventBus.emit(GameEvent.Toast, { text: 'The Guardian is down — dynamite in its jaws, NOW!' });
+        this.pickupText(e.x, e.y - 20, 'JAWS OPEN');
+      },
       traderPos: () => (this.trader.stand ? { x: this.trader.stand.x, y: this.trader.stand.y } : null),
       onEnemyDied: (e) => {
         // Felled wildlife leaves meat behind.
@@ -292,11 +302,16 @@ export class GameScene extends Phaser.Scene {
     });
     this.combat.hatchetDurability = this.difficulty.hatchetDurability;
     this.actionSlot = 0;
-    this.weaponIndex = 0;
+    this.meleeIndex = 0;
+    this.rangedIndex = 0;
     this.dynamites = [];
 
     this.trader = new TraderSystem(this, this.river, new Rng(seed ^ 0x7ade));
-    this.tutorial = new TutorialSystem(this, this.registry.get('tutorial') !== false);
+    // Only easy voyages are taught, and never a resumed one — anybody
+    // continuing a run has already had the lessons.
+    const wantsTips = this.registry.get('tutorial') !== false;
+    const teachable = wantsTips && this.difficulty === DifficultyConfig.easy && !this.endless;
+    this.tutorial = new TutorialSystem(this, teachable);
 
     // Raft callbacks
     this.raft.onChanged = () => this.onRaftChanged();
@@ -322,7 +337,10 @@ export class GameScene extends Phaser.Scene {
     if (this.registry.get('loadSave') === true) {
       this.registry.set('loadSave', false);
       const resume = SaveManager.load();
-      if (resume) this.restoreFromSave(resume);
+      if (resume) {
+        this.restoreFromSave(resume);
+        this.tutorial.enabled = false; // a resumed captain needs no lessons
+      }
     }
 
     this.setupInput();
@@ -374,6 +392,12 @@ export class GameScene extends Phaser.Scene {
     >;
 
     kb.on('keydown-ESC', () => {
+      // Esc during a lesson dismisses the whole course.
+      if (this.tutorial.showing) {
+        this.tutorial.skipAll();
+        eventBus.emit(GameEvent.Toast, { text: 'Tutorial skipped' });
+        return;
+      }
       if (this.placingStructure) {
         // The purchase is committed — it has to go somewhere.
         eventBus.emit(GameEvent.Toast, { text: `Choose a plank for the ${this.placingStructure.label} first` });
@@ -442,6 +466,11 @@ export class GameScene extends Phaser.Scene {
     eventBus.on(GameEvent.DropRequested, ({ slot, all }: { slot: number; all: boolean }) => {
       this.dropFromSlot(slot, all);
     });
+    // The tutorial's NEXT button.
+    eventBus.on(GameEvent.TutorialAck, () => {
+      this.tutorial.acknowledge();
+      this.sfx('click');
+    });
     eventBus.on(
       GameEvent.TradeAction,
       (payload: { kind: 'buy' | 'sell' | 'craft'; itemId?: string; price?: number; recipeId?: string }) => {
@@ -450,23 +479,47 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** Weapons the 2-slot can cycle through, in a fixed order. */
-  weaponCycle(): string[] {
-    return ['sword', 'bow', 'crossbow', 'hatchet', 'dynamite'].filter((id) => this.inventory.countOf(id) > 0);
+  /**
+   * Slot 1: hand weapons. The oar is always in hand, so it heads the cycle
+   * and a sword or hatchet joins it once you own one.
+   */
+  meleeCycle(): string[] {
+    return ['oar', 'sword', 'hatchet'].filter((id) => id === 'oar' || this.inventory.countOf(id) > 0);
   }
 
-  /** The weapon currently loaded in slot 2 (id), or null. */
-  currentWeaponId(): string | null {
-    const cycle = this.weaponCycle();
+  /** Slot 2: things that leave your hand — bow, crossbow, sticks of dynamite. */
+  rangedCycle(): string[] {
+    return ['bow', 'crossbow', 'dynamite'].filter((id) => this.inventory.countOf(id) > 0);
+  }
+
+  /** The cycle behind a given slot ([] for food). */
+  cycleForSlot(slot: 0 | 1 | 2): string[] {
+    if (slot === 0) return this.meleeCycle();
+    if (slot === 1) return this.rangedCycle();
+    return [];
+  }
+
+  /** The weapon a slot currently holds ('oar' for the bare oar, null if empty). */
+  weaponIdForSlot(slot: 0 | 1 | 2): string | null {
+    const cycle = this.cycleForSlot(slot);
     if (cycle.length === 0) return null;
-    return cycle[this.weaponIndex % cycle.length];
+    const idx = slot === 0 ? this.meleeIndex : this.rangedIndex;
+    return cycle[idx % cycle.length];
+  }
+
+  /** The weapon in the active slot. */
+  currentWeaponId(): string | null {
+    return this.weaponIdForSlot(this.actionSlot);
   }
 
   selectActionSlot(slot: 0 | 1 | 2): void {
-    if (slot === 1 && this.actionSlot === 1) {
-      // Pressing 2 again cycles the carried weapon.
-      const cycle = this.weaponCycle();
-      if (cycle.length > 1) this.weaponIndex = (this.weaponIndex + 1) % cycle.length;
+    if (slot === this.actionSlot && slot !== 2) {
+      // Pressing the same slot again cycles what it holds.
+      const cycle = this.cycleForSlot(slot);
+      if (cycle.length > 1) {
+        if (slot === 0) this.meleeIndex = (this.meleeIndex + 1) % cycle.length;
+        else this.rangedIndex = (this.rangedIndex + 1) % cycle.length;
+      }
     }
     this.actionSlot = slot;
     this.syncCombatWeapon();
@@ -476,7 +529,9 @@ export class GameScene extends Phaser.Scene {
 
   /** Keeps the combat system pointed at the active loadout. */
   private syncCombatWeapon(): void {
-    this.combat.activeWeaponId = this.actionSlot === 1 ? this.currentWeaponId() : null;
+    const id = this.actionSlot === 2 ? null : this.currentWeaponId();
+    // The bare oar is the fallback weapon, represented as "nothing carried".
+    this.combat.activeWeaponId = id === 'oar' ? null : id;
   }
 
   // ------------------------------------------------------------ day/night
@@ -491,6 +546,8 @@ export class GameScene extends Phaser.Scene {
         this.trader.despawn();
         this.enemies.startNight(day);
         eventBus.emit(GameEvent.Toast, { text: 'Night falls… something stirs in the water.' });
+        // Dusk checkpoint — the day's work is banked before the dark.
+        SaveManager.save(this.buildSaveData());
       } else {
         this.sfx('day');
         MusicManager.play('day');
@@ -530,9 +587,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // A tutorial card holds the whole world still until it is read.
+    this.tutorial.update(dt);
+    if (this.tutorial.showing) return;
+
     // The clock stops for the Guardian: no dawn until it's settled.
     if (this.bossState !== 'active') this.dayNight.update(dt);
-    this.tutorial.update(dt);
     this.updateBoss(dt);
     this.updateRain(dt);
     const currentMult = this.raining ? WeatherConfig.rainCurrentMult : 1;
@@ -726,18 +786,20 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * What clicking a cell in build mode would do. 'short-wood' means the
-   * spot itself is legal but the lumber isn't there yet — shown distinctly
-   * so it never reads as "building is broken".
+   * spot itself is legal but the timber or coin isn't there yet — shown
+   * distinctly so it never reads as "building is broken".
    */
   private buildActionAt(gx: number, gy: number): 'place' | 'repair' | 'upgrade' | 'short-wood' | null {
     const wood = this.inventory.countOf('wood');
     const tile = this.raft.grid.get(gx, gy);
     if (tile) {
       if (tile.health < tile.maxHealth) {
-        return wood >= RaftConfig.repairWoodCost ? 'repair' : 'short-wood';
+        const ok = wood >= RaftConfig.repairWoodCost && this.coins >= RaftConfig.repairCoinCost;
+        return ok ? 'repair' : 'short-wood';
       }
       if (tile.level === 0) {
-        return wood >= RaftConfig.upgradeWoodCost ? 'upgrade' : 'short-wood';
+        const ok = wood >= RaftConfig.upgradeWoodCost && this.coins >= RaftConfig.upgradeCoinCost;
+        return ok ? 'upgrade' : 'short-wood';
       }
       return null;
     }
@@ -780,8 +842,13 @@ export class GameScene extends Phaser.Scene {
       this.sfx('invalid');
       if (action === 'short-wood') {
         const tile = this.raft.grid.get(gx, gy);
-        const need = !tile ? RaftConfig.woodPerTile : tile.health < tile.maxHealth ? RaftConfig.repairWoodCost : RaftConfig.upgradeWoodCost;
-        eventBus.emit(GameEvent.Toast, { text: `Need ${need} wood — you have ${wood}` });
+        const [needWood, needCoin] = !tile
+          ? [RaftConfig.woodPerTile, 0]
+          : tile.health < tile.maxHealth
+            ? [RaftConfig.repairWoodCost, RaftConfig.repairCoinCost]
+            : [RaftConfig.upgradeWoodCost, RaftConfig.upgradeCoinCost];
+        const price = needCoin > 0 ? `${needWood} wood + ${needCoin} coins` : `${needWood} wood`;
+        eventBus.emit(GameEvent.Toast, { text: `Need ${price} — you have ${wood} wood, ${this.coins} coins` });
       } else if (this.raft.grid.count >= RaftConfig.maxTiles && !this.raft.grid.has(gx, gy)) {
         eventBus.emit(GameEvent.Toast, { text: `Ship is at max size (${RaftConfig.maxTiles}) — upgrade planks instead` });
       } else if (!this.raft.grid.has(gx, gy) && !this.raft.grid.hasAdjacent(gx, gy)) {
@@ -791,13 +858,13 @@ export class GameScene extends Phaser.Scene {
     }
     const c = this.raft.cellCenter(gx, gy);
     if (action === 'repair') {
-      this.inventory.remove('wood', RaftConfig.repairWoodCost);
+      if (!this.chargeForHullWork(RaftConfig.repairWoodCost, RaftConfig.repairCoinCost)) return;
       this.raft.repairTile(gx, gy);
       this.pickupText(c.x, c.y - 8, 'Repaired');
     } else if (action === 'upgrade') {
-      this.inventory.remove('wood', RaftConfig.upgradeWoodCost);
+      if (!this.chargeForHullWork(RaftConfig.upgradeWoodCost, RaftConfig.upgradeCoinCost)) return;
       this.raft.upgradeTile(gx, gy);
-      this.pickupText(c.x, c.y - 8, 'Reinforced!');
+      this.pickupText(c.x, c.y - 8, 'Plated!');
     } else {
       this.inventory.remove('wood', RaftConfig.woodPerTile);
       this.raft.placeTile(gx, gy);
@@ -898,7 +965,7 @@ export class GameScene extends Phaser.Scene {
     return this.river.isWater(c.x - 7, c.y - 7) && this.river.isWater(c.x + 7, c.y + 7);
   }
 
-  /** Shipyard tool: patch a damaged plank (1 wood). */
+  /** Shipyard tool: patch a damaged plank (wood + the shipwright's fee). */
   editorRepairPlank(gx: number, gy: number): boolean {
     const tile = this.raft.grid.get(gx, gy);
     if (!tile || tile.health >= tile.maxHealth) {
@@ -906,33 +973,41 @@ export class GameScene extends Phaser.Scene {
       eventBus.emit(GameEvent.Toast, { text: 'That plank is sound' });
       return false;
     }
-    if (this.inventory.countOf('wood') < RaftConfig.repairWoodCost) {
-      this.sfx('invalid');
-      eventBus.emit(GameEvent.Toast, { text: `Need ${RaftConfig.repairWoodCost} wood` });
-      return false;
-    }
-    this.inventory.remove('wood', RaftConfig.repairWoodCost);
+    if (!this.chargeForHullWork(RaftConfig.repairWoodCost, RaftConfig.repairCoinCost)) return false;
     this.raft.repairTile(gx, gy);
     this.sfx('place');
     return true;
   }
 
-  /** Shipyard tool: reinforce a plain plank with iron strapping (2 wood). */
+  /** Shipyard tool: plate one plank with iron-strapped timber (wood + coins). */
   editorReinforcePlank(gx: number, gy: number): boolean {
     const tile = this.raft.grid.get(gx, gy);
     if (!tile || tile.level >= 1) {
       this.sfx('invalid');
-      eventBus.emit(GameEvent.Toast, { text: tile ? 'Already reinforced' : 'No plank there' });
+      eventBus.emit(GameEvent.Toast, { text: tile ? 'Already plated' : 'No plank there' });
       return false;
     }
-    if (this.inventory.countOf('wood') < RaftConfig.upgradeWoodCost) {
-      this.sfx('invalid');
-      eventBus.emit(GameEvent.Toast, { text: `Need ${RaftConfig.upgradeWoodCost} wood` });
-      return false;
-    }
-    this.inventory.remove('wood', RaftConfig.upgradeWoodCost);
+    if (!this.chargeForHullWork(RaftConfig.upgradeWoodCost, RaftConfig.upgradeCoinCost)) return false;
     this.raft.upgradeTile(gx, gy);
     this.sfx('place');
+    return true;
+  }
+
+  /** Both hull jobs are paid in timber and coin. Returns false if short. */
+  private chargeForHullWork(wood: number, coins: number): boolean {
+    if (this.inventory.countOf('wood') < wood) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: `Need ${wood} wood` });
+      return false;
+    }
+    if (this.coins < coins) {
+      this.sfx('invalid');
+      eventBus.emit(GameEvent.Toast, { text: `Need ${coins} coins` });
+      return false;
+    }
+    this.inventory.remove('wood', wood);
+    this.coins -= coins;
+    eventBus.emit(GameEvent.CoinsChanged, { coins: this.coins });
     return true;
   }
 
@@ -1053,6 +1128,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openTrader(): void {
+    this.tutorial?.noteAction('trade');
+    // A word of advice on your first visit to a counter.
+    if (!this.metATrader) {
+      this.metATrader = true;
+      if (this.inventory.countOf('hatchet') === 0) {
+        this.traderTip = "First things first — buy a hatchet. Trees fall in three swings with one, ten without.";
+      }
+    } else if (this.inventory.countOf('hatchet') > 0) {
+      this.traderTip = '';
+    }
     this.trader.openShop();
     this.worldTimeScale = TraderConfig.shopTimescale;
     this.sfx('trader');
@@ -1116,26 +1201,6 @@ export class GameScene extends Phaser.Scene {
     eventBus.emit(GameEvent.Toast, { text: `${slot[0].toUpperCase()}${slot.slice(1)} Lv${this.armor[slot]} — ${perk}` });
   }
 
-  buyHullPlating(price: number): void {
-    const plain = this.raft.grid.all().filter((t) => t.level === 0);
-    if (plain.length === 0) {
-      this.sfx('invalid');
-      eventBus.emit(GameEvent.Toast, { text: 'Every plank is already reinforced' });
-      return;
-    }
-    if (this.coins < price) {
-      this.sfx('invalid');
-      eventBus.emit(GameEvent.Toast, { text: 'Not enough coins' });
-      return;
-    }
-    this.coins -= price;
-    for (const t of plain) this.raft.grid.upgradeTile(t.x, t.y, RaftConfig.strongTileHealth);
-    this.raft.rebuildSprites();
-    this.raft.onChanged?.();
-    this.sfx('place');
-    eventBus.emit(GameEvent.Toast, { text: `Hull plated — ${plain.length} planks reinforced!` });
-  }
-
   private handleTrade(payload: {
     kind: 'buy' | 'sell' | 'craft';
     stockKey?: string;
@@ -1145,9 +1210,7 @@ export class GameScene extends Phaser.Scene {
     if (payload.kind === 'buy' && payload.stockKey) {
       const entry = this.trader.stock.find((s) => s.key === payload.stockKey);
       if (!entry) return;
-      if (entry.special === 'hull-plating') {
-        this.buyHullPlating(entry.price);
-      } else if (entry.special === 'armor-hat' || entry.special === 'armor-shirt' || entry.special === 'armor-shoes') {
+      if (entry.special === 'armor-hat' || entry.special === 'armor-shirt' || entry.special === 'armor-shoes') {
         this.buyArmor(entry.special.slice(6) as 'hat' | 'shirt' | 'shoes');
       } else if (entry.itemId) {
         const def = ItemRegistry.get(entry.itemId);
@@ -1269,10 +1332,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onInventoryChanged(): void {
-    // Keep the weapon cycle pointing at something that still exists.
-    const cycle = this.weaponCycle();
-    if (cycle.length > 0) this.weaponIndex = this.weaponIndex % cycle.length;
-    else this.weaponIndex = 0;
+    // Keep both cycles pointing at something that still exists.
+    const melee = this.meleeCycle();
+    this.meleeIndex = melee.length > 0 ? this.meleeIndex % melee.length : 0;
+    const ranged = this.rangedCycle();
+    this.rangedIndex = ranged.length > 0 ? this.rangedIndex % ranged.length : 0;
     this.syncCombatWeapon();
     eventBus.emit(GameEvent.InventoryChanged, this.inventory.snapshot());
     this.piles.refresh();
@@ -1299,11 +1363,16 @@ export class GameScene extends Phaser.Scene {
       text = 'E — take the wheel';
     } else if (this.buildMode) {
       const wood = this.inventory.countOf('wood');
-      text = `Build (${wood} wood): plank ${RaftConfig.woodPerTile} · repair ${RaftConfig.repairWoodCost} · reinforce ${RaftConfig.upgradeWoodCost}`;
+      text =
+        `Build (${wood}w ${this.coins}c): plank ${RaftConfig.woodPerTile}w · ` +
+        `patch ${RaftConfig.repairWoodCost}w+${RaftConfig.repairCoinCost}c · ` +
+        `plate ${RaftConfig.upgradeWoodCost}w+${RaftConfig.upgradeCoinCost}c`;
     } else if (this.actionSlot === 2 && this.inventory.countOf('food') + this.inventory.countOf('coconut') > 0) {
       text = 'F — eat';
     } else if (this.actionSlot === 1 && this.combat.activeWeaponId === 'dynamite') {
-      text = 'Click — lob dynamite into the water';
+      text = this.boss?.mouthOpen
+        ? 'Click the open jaws — throw the dynamite in!'
+        : 'Click anywhere in the water — the stick lands there';
     }
     if (text !== this.prompt) {
       this.prompt = text;
@@ -1326,6 +1395,7 @@ export class GameScene extends Phaser.Scene {
     for (const tree of this.river.treesNear(x, y, reach)) {
       const toTree = Math.atan2(tree.y - y, tree.x - x);
       if (Math.abs(Phaser.Math.Angle.Wrap(toTree - angle)) > Phaser.Math.DegToRad(75)) continue;
+      this.tutorial?.noteAction('chop');
       this.sfx('wood-crack');
       this.woodParticles(tree.x, tree.y - 6, 3);
       this.damageNumber(tree.x, tree.y - 14, dmg, '#b08c52');
@@ -1522,15 +1592,22 @@ export class GameScene extends Phaser.Scene {
     this.raft.lakeMinX = this.lakeStartX + 40;
     this.raft.lakeMaxX = this.lakeStartX + 940;
     const midY = (this.river.bankY(this.lakeStartX + 400, 'top') + this.river.bankY(this.lakeStartX + 400, 'bottom')) / 2;
-    const health = this.difficulty.playerDamage < 1 ? BossConfig.easyHealth : BossConfig.health;
-    this.boss = new LochNess(this.enemyCtx, this.lakeStartX + 520, midY, health);
+    // Health counts stages: each one is a stick of dynamite down the throat.
+    this.boss = new LochNess(this.enemyCtx, this.lakeStartX + 520, midY, BossConfig.stages);
     this.enemies.add(this.boss);
     this.bossAddsTimer = BossConfig.addsInterval * 0.6;
     this.sfx('night');
     this.cameras.main.shake(400, 0.008);
+    // A checkpoint at the lake's edge: the Guardian can be tried again.
+    SaveManager.save(this.buildSaveData());
     eventBus.emit(GameEvent.Toast, { text: 'The river opens into a still, dark lake…' });
     this.time.delayedCall(1600, () =>
       eventBus.emit(GameEvent.Toast, { text: 'THE GUARDIAN OF THE FOUNTAIN RISES' })
+    );
+    this.time.delayedCall(3200, () =>
+      eventBus.emit(GameEvent.Toast, {
+        text: `${BossConfig.cannonHitsToStun} cannonballs will down it — then throw dynamite in its jaws!`
+      })
     );
   }
 
@@ -1699,10 +1776,9 @@ export class GameScene extends Phaser.Scene {
   /** Lobs a lit stick toward the cursor (short range, water only). */
   private deployDynamite(aimX: number, aimY: number): boolean {
     if (this.inventory.countOf('dynamite') <= 0) return false;
-    const ang = Math.atan2(aimY - this.player.y, aimX - this.player.x);
-    const dist = Math.min(DynamiteConfig.throwRange, Phaser.Math.Distance.Between(this.player.x, this.player.y, aimX, aimY));
-    const tx = this.player.x + Math.cos(ang) * dist;
-    const ty = this.player.y + Math.sin(ang) * dist;
+    // A stick lands exactly where you clicked — any direction, any distance.
+    const tx = aimX;
+    const ty = aimY;
     if (!this.river.isWater(tx, ty)) {
       eventBus.emit(GameEvent.Toast, { text: 'Dynamite wants water' });
       this.sfx('invalid');
@@ -1725,8 +1801,20 @@ export class GameScene extends Phaser.Scene {
         d.dead = true;
         const { x, y } = d.sprite;
         d.sprite.destroy();
+        // Down the Guardian's throat? That is the one blow it truly feels.
+        const boss = this.boss;
+        if (
+          boss &&
+          !boss.dead &&
+          boss.mouthOpen &&
+          Phaser.Math.Distance.Between(x, y, boss.x, boss.y) <= DynamiteConfig.radius
+        ) {
+          const killed = boss.swallowDynamite();
+          this.pickupText(boss.x, boss.y - 18, killed ? 'SLAIN!' : `${boss.health} to go!`);
+        }
         // The blast: water hostiles (and fish — chum!) in radius take it.
         this.enemies.each((e) => {
+          if (e === boss) return; // its hide shrugs off the shockwave
           if (this.river.isLand(e.x, e.y)) return;
           if (Phaser.Math.Distance.Between(x, y, e.x, e.y) <= DynamiteConfig.radius) {
             e.takeDamage(DynamiteConfig.damage, 120, x, y);
@@ -2006,7 +2094,10 @@ export class GameScene extends Phaser.Scene {
   private endGame(cause: string): void {
     if (this.gameEnded) return;
     this.gameEnded = true;
-    SaveManager.clear(); // no rewinding a lost voyage
+    // Falling to the Guardian is not the end of the expedition: the lake
+    // checkpoint stands, so the fight can be taken up again. Any other
+    // death closes the book on the voyage.
+    if (this.bossState !== 'active') SaveManager.clear();
     this.sfx('game-over');
     AudioManager.instance.stopRain();
     MusicManager.stopAll();

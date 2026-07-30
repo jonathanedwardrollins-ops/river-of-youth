@@ -28,7 +28,8 @@ export const StructureDefs: Record<string, StructureDef> = {
     name: 'Storage Crate',
     sprite: 'structure-crate',
     maxHealth: 6,
-    collides: true,
+    // Nothing on deck blocks the crew — you can walk over every fitting.
+    collides: false,
     interaction: 'none',
     implemented: true
   },
@@ -49,7 +50,8 @@ export const StructureDefs: Record<string, StructureDef> = {
     name: 'Mast',
     sprite: 'structure-mast',
     maxHealth: 12,
-    collides: true,
+    // Nothing on deck blocks the crew — you can walk over every fitting.
+    collides: false,
     interaction: 'none',
     implemented: true
   },
@@ -58,7 +60,8 @@ export const StructureDefs: Record<string, StructureDef> = {
     name: 'Mast & Sail',
     sprite: 'structure-sailrig',
     maxHealth: 12,
-    collides: true,
+    // Nothing on deck blocks the crew — you can walk over every fitting.
+    collides: false,
     interaction: 'none',
     ability: 'wind-boost',
     placeOn: 'mast',
@@ -69,7 +72,8 @@ export const StructureDefs: Record<string, StructureDef> = {
     name: 'Cannon',
     sprite: 'structure-cannon',
     maxHealth: 14,
-    collides: true,
+    // Nothing on deck blocks the crew — you can walk over every fitting.
+    collides: false,
     interaction: 'none',
     ability: 'cannon-shot',
     implemented: true
@@ -79,7 +83,8 @@ export const StructureDefs: Record<string, StructureDef> = {
     name: 'Auto Crossbow',
     sprite: 'structure-autocrossbow',
     maxHealth: 9,
-    collides: true,
+    // Nothing on deck blocks the crew — you can walk over every fitting.
+    collides: false,
     interaction: 'none',
     ability: 'bolt-shot',
     implemented: true
