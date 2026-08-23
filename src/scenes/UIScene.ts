@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/GameConfig';
-import { ArmorConfig, RaftConfig } from '../config/BalanceConfig';
+import { ArmorConfig, LowHealthConfig, RaftConfig } from '../config/BalanceConfig';
+import { AudioManager } from '../audio/AudioManager';
 import { BOAT_STOCK } from '../systems/TradeLogic';
 import { eventBus, GameEvent } from '../core/EventBus';
 import { ItemRegistry } from '../items/ItemRegistry';
@@ -34,6 +35,9 @@ export class UIScene extends Phaser.Scene {
     cycle: Phaser.GameObjects.Text;
   }> = [];
   private cargoStrip: Phaser.GameObjects.GameObject[] = [];
+  /** Warm halo painted behind the hearts so they read in the dark. */
+  private heartGlow?: Phaser.GameObjects.Graphics;
+  private heartPulse?: Phaser.Tweens.Tween;
   private toastY = 60;
   private shopPanel?: Phaser.GameObjects.Container;
   /** Which page of the shop is showing. */
@@ -56,6 +60,8 @@ export class UIScene extends Phaser.Scene {
   create(): void {
     // Scenes are reused across restarts — clear stale references.
     this.hearts = [];
+    this.heartGlow = undefined;
+    this.heartPulse = undefined;
     this.hotbar = [];
     this.cargoStrip = [];
     this.shopPanel = undefined;
@@ -68,7 +74,9 @@ export class UIScene extends Phaser.Scene {
     // Developer panel (menu settings gate it; F3 toggles it in-game).
     this.input.keyboard!.on('keydown-F3', () => this.toggleDevPanel());
 
-    // Hearts (top-left) — room for armor-boosted max health.
+    // Hearts (top-left) — room for armor-boosted max health. The glow layer
+    // goes down first so it sits behind the pips.
+    this.heartGlow = this.add.graphics().setDepth(-1);
     for (let i = 0; i < 13; i++) {
       this.hearts.push(this.add.image(8 + i * 9, 8, 'ui-heart').setOrigin(0, 0));
     }
@@ -136,6 +144,7 @@ export class UIScene extends Phaser.Scene {
     });
     this.events.once('shutdown', () => {
       for (const [event, fn] of listeners) eventBus.off(event, fn);
+      AudioManager.instance.stopLowHealthAlarm();
     });
 
     // Initial sync: Game's create() emitted its first events before this
@@ -218,6 +227,44 @@ export class UIScene extends Phaser.Scene {
       h.setVisible(i < max);
       h.setTexture(i < health ? 'ui-heart' : 'ui-heart-empty');
     });
+    this.updateHeartGlow(health);
+  }
+
+  /**
+   * Hearts carry their own lantern: a warm halo behind them so they stay
+   * readable against deep night, and a slow pulse plus an audible alarm
+   * once the explorer is badly hurt.
+   */
+  private updateHeartGlow(health: number): void {
+    if (!this.heartGlow) return;
+    const critical = health > 0 && health <= LowHealthConfig.hearts;
+    this.heartGlow.clear();
+    const lit = Math.max(0, health);
+    for (let i = 0; i < lit; i++) {
+      const x = 8 + i * 9 + 4;
+      // Two soft rings make a cheap bloom without a shader.
+      this.heartGlow.fillStyle(critical ? 0xff4030 : 0xff6a5a, critical ? 0.3 : 0.18);
+      this.heartGlow.fillCircle(x, 12, 7);
+      this.heartGlow.fillStyle(critical ? 0xffa090 : 0xffb0a0, 0.22);
+      this.heartGlow.fillCircle(x, 12, 4);
+    }
+    // Pulse + alarm only while genuinely in danger.
+    if (critical && !this.heartPulse) {
+      this.heartPulse = this.tweens.add({
+        targets: this.heartGlow,
+        alpha: { from: 1, to: 0.25 },
+        duration: 560,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.InOut'
+      });
+      AudioManager.instance.startLowHealthAlarm();
+    } else if (!critical && this.heartPulse) {
+      this.heartPulse.stop();
+      this.heartPulse = undefined;
+      this.heartGlow.setAlpha(1);
+      AudioManager.instance.stopLowHealthAlarm();
+    }
   }
 
   // ------------------------------------------------------------ hotbar
@@ -523,7 +570,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
-   * A price is the button: red parentheses when you can pay for it, greyed
+   * A price is the button: green parentheses when you can pay for it, greyed
    * when you cannot. Nothing says "[buy]" anywhere in the shop.
    */
   private priceTag(x: number, y: number, price: number, affordable: boolean, override?: string): Phaser.GameObjects.Text {
@@ -532,12 +579,12 @@ export class UIScene extends Phaser.Scene {
       .text(x, y, label, {
         ...FONT,
         fontSize: '8px',
-        color: override ? '#e8bf5e' : affordable ? '#e8503a' : '#7a4038'
+        color: override ? '#e8bf5e' : affordable ? '#5ad24a' : '#41603c'
       })
       .setInteractive({ useHandCursor: affordable });
     if (affordable && !override) {
-      t.on('pointerover', () => t.setStyle({ color: '#ff7a5e' }));
-      t.on('pointerout', () => t.setStyle({ color: '#e8503a' }));
+      t.on('pointerover', () => t.setStyle({ color: '#90ff70' }));
+      t.on('pointerout', () => t.setStyle({ color: '#5ad24a' }));
     }
     return t;
   }
@@ -746,6 +793,17 @@ export class UIScene extends Phaser.Scene {
       });
     }
 
+    // Stores on hand, stated plainly — every job here is priced in both.
+    const stores = this.add
+      .text(-W / 2 + 24, -H / 2 + 38, `WOOD ${wood}    COINS ${gs.coins}`, {
+        ...FONT,
+        fontSize: '9px',
+        color: '#e8bf5e',
+        backgroundColor: '#3b2f1e',
+        padding: { x: 6, y: 3 }
+      });
+    panel.add(stores);
+
     // Fittings for sale, right column.
     const SHOP_X = W / 2 - 138;
     panel.add(this.add.text(SHOP_X, -H / 2 + 36, 'FITTINGS', { ...FONT, fontSize: '8px', color: '#90ff70' }));
@@ -909,13 +967,27 @@ export class UIScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ dev panel
 
+  /** True while the dev workbench is open (it holds the world still). */
+  get devPanelOpen(): boolean {
+    return !!this.devPanel;
+  }
+
+  /** Shuts the dev workbench and lets the river run again. */
+  closeDevPanel(): void {
+    if (!this.devPanel) return;
+    this.devPanel.destroy();
+    this.devPanel = undefined;
+    this.game_.setDevPaused(false);
+  }
+
   private toggleDevPanel(): void {
     if (!this.game_.devMode) return;
     if (this.devPanel) {
-      this.devPanel.destroy();
-      this.devPanel = undefined;
+      this.closeDevPanel();
       return;
     }
+    // The workbench holds the world still, the way the shop does.
+    this.game_.setDevPaused(true);
     const W = 320;
     const H = 190;
     const panel = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20).setDepth(40);
@@ -973,7 +1045,7 @@ export class UIScene extends Phaser.Scene {
       icon.on('pointerdown', () => {
         if (def.structureId) {
           // Structures never touch the inventory — straight to the deck.
-          this.toggleDevPanel();
+          this.closeDevPanel();
           gs.devPlaceStructure(def.structureId, def.name);
         } else {
           gs.devAddItem(def.id, 5);

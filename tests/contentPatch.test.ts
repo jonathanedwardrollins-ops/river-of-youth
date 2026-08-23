@@ -226,7 +226,9 @@ describe('ore, armor and rock hazards', () => {
   it('rocks grind but never one-shot; suction is gentle on easy, hungry on hard', async () => {
     const { RockConfig } = await import('../src/config/BalanceConfig');
     expect(RockConfig.tileDamage).toBeLessThan(RaftConfig.tileMaxHealth);
-    expect(DifficultyConfig.easy.rockSuction).toBeLessThanOrEqual(20);
+    // Rocks haul the hull in hard now; easy is still the kinder water.
+    expect(DifficultyConfig.easy.rockSuction).toBeLessThan(DifficultyConfig.hard.rockSuction);
+    expect(DifficultyConfig.easy.rockSuction).toBeGreaterThanOrEqual(20);
     expect(DifficultyConfig.hard.rockSuction).toBeGreaterThanOrEqual(25);
   });
 
@@ -401,5 +403,21 @@ describe('loadout, hull economy and the Guardian', () => {
     const r = RecipeRegistry.get('arrows-from-wood')!;
     expect(r.output.itemId).toBe('arrow');
     expect(r.output.qty).toBeGreaterThan(1);
+  });
+});
+
+describe('feedback pass: guns, blasts and the low-health alarm', () => {
+  it('dynamite wounds whoever is standing in the blast, hull included', async () => {
+    const { DynamiteConfig } = await import('../src/config/BalanceConfig');
+    expect(DynamiteConfig.selfDamage).toBeGreaterThan(0);
+    expect(DynamiteConfig.selfTileDamage).toBeGreaterThan(0);
+    // Still worse for the target than for the thrower.
+    expect(DynamiteConfig.damage).toBeGreaterThan(DynamiteConfig.selfDamage);
+  });
+
+  it('the low-health alarm has a sane trigger', async () => {
+    const { LowHealthConfig, PlayerConfig } = await import('../src/config/BalanceConfig');
+    expect(LowHealthConfig.hearts).toBe(3);
+    expect(LowHealthConfig.hearts).toBeLessThan(PlayerConfig.maxHealth);
   });
 });

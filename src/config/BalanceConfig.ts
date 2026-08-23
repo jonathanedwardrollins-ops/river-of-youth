@@ -205,6 +205,11 @@ export const BossConfig = {
   lakeThrust: 46
 };
 
+/** When the explorer is this hurt, the hearts pulse and an alarm sounds. */
+export const LowHealthConfig = {
+  hearts: 3
+};
+
 /** Coins awarded at dawn for living through the night. */
 export const NightSurvivalConfig = {
   baseCoins: 8,
@@ -292,7 +297,7 @@ export const DifficultyConfig: Record<'easy' | 'hard', DifficultyMults> = {
     playerDamage: 0.5,
     tileDamage: 0.5,
     hatchetDurability: 50,
-    rockSuction: 14,
+    rockSuction: 26,
     pickupsPerChunk: 2.0
   },
   hard: {
@@ -300,7 +305,7 @@ export const DifficultyConfig: Record<'easy' | 'hard', DifficultyMults> = {
     playerDamage: 1,
     tileDamage: 1,
     hatchetDurability: 30,
-    rockSuction: 30,
+    rockSuction: 52,
     pickupsPerChunk: 0.8
   }
 };
@@ -544,7 +549,11 @@ export const DynamiteConfig = {
   fuseSeconds: 1.4,
   /** Blast radius (px) and damage to water hostiles. */
   radius: 44,
-  damage: 8
+  damage: 8,
+  /** Powder plays no favorites: caught in your own blast, you bleed too. */
+  selfDamage: 4,
+  /** …and the planks under the blast are splintered as well. */
+  selfTileDamage: 5
   // No throw range: a stick lands exactly where you click, however far.
 };
 

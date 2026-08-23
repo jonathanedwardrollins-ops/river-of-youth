@@ -38,6 +38,9 @@ export class AudioManager {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private rainNoise: AudioBufferSourceNode | null = null;
+  /** Low-health alarm: a slow two-note pulse that keeps going until you heal. */
+  private alarmTimer: number | null = null;
+  private alarmOn = false;
   private rainGain: GainNode | null = null;
   /** Sound-effect volume (master gain for all synthesized SFX + rain). */
   sfxVolume = 0.6;
@@ -121,6 +124,35 @@ export class AudioManager {
       noise.stop();
       noise.disconnect();
     }, 1200);
+  }
+
+  /**
+   * A soft, insistent heartbeat while the explorer is badly hurt. Deliberately
+   * low and rounded — it should nag, not stab at the ears — and it stops the
+   * instant they are patched up.
+   */
+  startLowHealthAlarm(): void {
+    if (this.alarmOn) return;
+    this.alarmOn = true;
+    const beat = () => {
+      if (!this.alarmOn) return;
+      if (this.ctx && this.master && !this.muted) {
+        const t = this.ctx.currentTime;
+        // Two muted thumps, like a pulse in the ears.
+        this.tone(196, 0.16, 'sine', 0.18, t);
+        this.tone(147, 0.2, 'sine', 0.14, t + 0.22);
+      }
+      this.alarmTimer = window.setTimeout(beat, 1150);
+    };
+    beat();
+  }
+
+  stopLowHealthAlarm(): void {
+    this.alarmOn = false;
+    if (this.alarmTimer !== null) {
+      clearTimeout(this.alarmTimer);
+      this.alarmTimer = null;
+    }
   }
 
   play(name: SfxName): void {

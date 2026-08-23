@@ -104,6 +104,8 @@ export class GameScene extends Phaser.Scene {
   worldTimeScale = 1;
   /** True while the player mans the steering wheel (E to engage/release). */
   atWheel = false;
+  /** The dev workbench is open; the world waits. */
+  private devPaused = false;
   /** Difficulty multipliers chosen at the menu (easy halves the pain). */
   difficulty: DifficultyMults = DifficultyConfig.hard;
   /** Developer mode (toggled in menu settings; F3 opens the dev panel). */
@@ -392,6 +394,12 @@ export class GameScene extends Phaser.Scene {
     >;
 
     kb.on('keydown-ESC', () => {
+      // Esc closes the dev workbench first, if it is open.
+      const ui = this.scene.get('UI') as { devPanelOpen?: boolean; closeDevPanel?: () => void } | null;
+      if (ui?.devPanelOpen) {
+        ui.closeDevPanel?.();
+        return;
+      }
       // Esc during a lesson dismisses the whole course.
       if (this.tutorial.showing) {
         this.tutorial.skipAll();
@@ -1149,8 +1157,15 @@ export class GameScene extends Phaser.Scene {
 
   closeTrader(): void {
     this.trader.closeShop();
-    this.worldTimeScale = 1;
+    this.worldTimeScale = this.devPaused ? 0 : 1;
     MusicManager.leaveShop();
+  }
+
+  /** The dev workbench freezes the river while it is open. */
+  setDevPaused(paused: boolean): void {
+    this.devPaused = paused;
+    // Don't stomp on the shop's own freeze if trading is in progress.
+    if (!this.trader.open && !this.placingStructure) this.worldTimeScale = paused ? 0 : 1;
   }
 
   /** Coins to raise an armor piece from its current level (UI + purchase). */
@@ -1738,7 +1753,16 @@ export class GameScene extends Phaser.Scene {
           target = { x: e.x, y: e.y };
         }
       });
-      if (!target) continue;
+      // No quarry in reach? The gun still speaks — it fires where you are
+      // aiming, so pressing Space always does something.
+      if (!target) {
+        const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+        const ax = aim.x - origin.x;
+        const ay = aim.y - origin.y;
+        const len = Math.hypot(ax, ay);
+        target = len > 1 ? { x: origin.x + (ax / len) * range, y: origin.y + (ay / len) * range } : null;
+        if (!target) continue;
+      }
       let dmg = 3;
       let texture = 'proj-bolt';
       if (isCannon) {
@@ -1821,6 +1845,24 @@ export class GameScene extends Phaser.Scene {
             this.damageNumber(e.x, e.y - 6, DynamiteConfig.damage, '#ffffff');
           }
         });
+        // Powder does not pick sides. Stand too close and it is your blood
+        // and your planks that pay for it.
+        const pd = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
+        if (pd <= DynamiteConfig.radius) {
+          const falloff = 1 - pd / DynamiteConfig.radius;
+          const hurt = Math.max(1, Math.round(DynamiteConfig.selfDamage * falloff));
+          this.player.takeDamage(hurt, x, y, 'caught in their own blast');
+        }
+        for (const tile of this.raft.grid.all()) {
+          const c = this.raft.cellCenter(tile.x, tile.y);
+          const td = Phaser.Math.Distance.Between(x, y, c.x, c.y);
+          if (td > DynamiteConfig.radius) continue;
+          const falloff = 1 - td / DynamiteConfig.radius;
+          const dmg = Math.max(1, Math.round(DynamiteConfig.selfTileDamage * falloff));
+          this.raft.damageCell(tile.x, tile.y, dmg);
+          this.woodParticles(c.x, c.y, 3);
+          this.damageNumber(c.x, c.y, dmg, '#e8bf5e');
+        }
         for (let i = 0; i < 3; i++) {
           this.splash(x + this.rng.range(-14, 14), y + this.rng.range(-10, 10));
         }

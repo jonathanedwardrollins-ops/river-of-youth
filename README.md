@@ -55,11 +55,13 @@ it left off when you're done).
   (E again) to walk the deck, swim, or go ashore — the ship sails on
   without you. Getting hit knocks you off the wheel. Deck guns wait for
   your order — **Space** fires every ready cannon and crossbow at the
-  nearest threat in the water (never at the shore).
+  nearest threat in the water (never at the shore), or straight at your
+  cursor when nothing is in range.
 - The hull is **locked to the current's pace** — it cannot speed up or
-  slow down until you build a **mast** (crafted from 5 wood at a trader)
-  and rig a **sail** (9 cloth) onto it. With a sail rig, A/D at the wheel
-  trims your speed from a crawl to nearly double the current.
+  slow down until you raise a **mast** (10c) and rig a **sail** (25c) onto
+  it, both fitted in the shipyard. With a sail rig, A/D at the wheel trims
+  your speed from a crawl to nearly double the current; a second rig
+  pushes it further still.
 - **Pick your voyage at the menu**: **Easy** and **Hard** adventures end
   at the Fountain of Youth (mile 100 — about 20 minutes of drifting, or
   ~10 under full sail); **Endless** never ends and the nights never stop
@@ -68,7 +70,8 @@ it left off when you're done).
   for steering, chopping, trading, the loadout, drops, and the lose
   conditions), and **Developer Mode** — with it on, F3 opens a dev panel
   in-game (item spawner, day/night skip, weather toggle, enemy waves,
-  water-walking, +10 miles, sail straight to the boss).
+  water-walking, +10 miles, sail straight to the boss). The panel holds
+  the world still while it is open; Esc closes it.
 - **The voyage autosaves at every dawn and every dusk**, and again the
   moment the Guardian's lake opens. A **CONTINUE** button appears on the
   menu whenever a save exists and resumes that moment exactly — hull
@@ -83,7 +86,8 @@ it left off when you're done).
   in it. Everything else you pick up stacks as **cargo** along the bottom
   of the screen; right-click a stack to drop it. **Dynamite** is the only
   thing you throw: it lands exactly where you click, however far, fizzes
-  for a moment, and shreds everything swimming nearby.
+  for a moment, and shreds everything swimming nearby — **including you
+  and your own planks** if you are standing in the blast.
 - **Nothing on deck blocks you** — walk straight over cannons, the wheel,
   masts and lanterns.
 - **The shipyard** (UPGRADE BOAT at any trader) highlights **every legal
@@ -105,7 +109,8 @@ it left off when you're done).
   the count again. Five mouthfuls and it sinks — and the **Fountain of
   Youth springs up in its place.**
 - **Mid-river rocks churn with rapids.** The white water quickens your
-  approach and tugs the hull toward the stone — steer wide *early*. A
+  approach and hauls the hull hard toward the stone — steer wide *early*,
+  because once you are inside the pull it takes real sail to escape. A
   graze splinters planks (4 damage) but never deletes one outright.
   **Ore shimmers** beside half the rocks: an anonymous glint until your
   **lantern light** falls on it, revealing copper (4c), silver (8c) or —
@@ -118,7 +123,7 @@ it left off when you're done).
   (food, cloth, arrows, wood). Fighting the night funds the guns.
 - **Lumber is scarce on the water** (most goods wash up on the banks).
   Chop riverside trees — 10 whacks with the oar or 3 with a **hatchet**
-  (5c, wears out after 50 hits; they stack 5 to a slot) — or buy wood at 3c.
+  (5c; wears out after 50 hits on easy, 30 on hard) — or buy wood at 3c.
 - Days and nights last 60 s each. Rain sometimes sweeps through and
   quickens the current. Mile markers track your expedition's progress.
 - **Two merchant brothers switch off daily** — Thayne the outfitter
@@ -126,8 +131,8 @@ it left off when you're done).
   days, cannon by his stall) — and **both now carry the full catalog**:
   wood, food, hatchets, sword, bow, arrow bundles (5/3c, 10/5c),
   upgradeable armor (hat +health, shirt padding, shoes speed), masts,
-  sails, cannons, auto crossbows, lanterns, cannonball bundles and hull
-  plating. Both buy anything. The world **pauses** while you trade.
+  sails, cannons, auto crossbows, lanterns, cannonball bundles and
+  dynamite. Both buy anything. The world **pauses** while you trade.
   Arrows and cannonballs stack **100 deep** per slot; planks cost 3 wood
   (you start with 6). The shop has two parlors: **⚓ Upgrade Boat** opens
   a live shipyard — a grid view of your ship where you lay new planks,
@@ -156,6 +161,8 @@ it left off when you're done).
   one to **plate** it (3 wood + 5 coins — survives a gator bite). Moving
   with WASD exits build mode.
 - No item type stacks past **100** all told, however many slots it spans.
+- **Down to three hearts**, the health pips light up and pulse — readable
+  even at deep night — and a slow alarm beats until you eat something.
 - You lose when your health hits zero or no raft tiles remain.
 - **Tutorial**: on easy voyages a card stops the world at each new idea —
   the goal, the helm, growing the ship for cargo room, lumber, merchants,

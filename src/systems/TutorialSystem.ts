@@ -86,29 +86,27 @@ export class TutorialSystem {
           'The brothers sell tools, weapons, ammunition, ship fittings and armor.'
       },
       {
+        // The moment a first real weapon is in hand — cycling matters now.
         id: 'slots',
         when: () => g.meleeCycle().length > 1 || g.rangedCycle().length > 0,
         title: 'YOUR LOADOUT',
         text: () =>
-          'Slot 1 holds hand weapons — the oar, then any sword or hatchet you own.\n' +
-          'Slot 2 holds throwers: bow, crossbow, dynamite. Slot 3 is food (F eats).\n' +
-          'Press a slot key again to cycle through what it holds.'
+          'You have a new weapon. Slot 1 holds hand weapons — the oar, plus any\n' +
+          'sword or hatchet. Slot 2 holds throwers: bow, crossbow, dynamite.\n' +
+          'Slot 3 is food (F eats).\n\n' +
+          'Tap a slot key AGAIN to cycle through what it holds — the dots above\n' +
+          'each slot show how many things are in it.'
       },
       {
-        id: 'cycle',
-        when: () => g.meleeCycle().length + g.rangedCycle().length >= 3,
-        title: 'CYCLING WEAPONS',
-        text: () =>
-          'You are carrying several weapons now. Tap 1 repeatedly to run through your\n' +
-          'hand weapons, or 2 for your throwers — the slot shows which one is ready.'
-      },
-      {
+        // Fires the first time the hold is genuinely full.
         id: 'cargo',
-        when: () => g.inventory.slots.filter((s) => s).length >= 4,
-        title: 'CARGO',
+        when: () => g.inventory.slots.filter((s) => s).length >= g.inventory.capacity,
+        title: 'THE HOLD IS FULL',
         text: () =>
-          'Everything else you gather stacks along the bottom of the screen.\n' +
-          'Right-click a stack to drop one, or hold Shift to drop the lot.'
+          'You are out of cargo space — anything else you pick up is left behind.\n' +
+          'Cargo sits along the bottom of the screen: right-click a stack to drop\n' +
+          'one, or hold Shift to drop the lot.\n\n' +
+          'A bigger ship carries more: lay another plank (B) to earn a slot.'
       },
       {
         id: 'night',
